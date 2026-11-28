@@ -808,7 +808,7 @@
     .cust-edit { margin: 0 16px 12px; display: grid; gap: 10px; }
     .cust-field { display: grid; gap: 6px; font-size: 12px; font-weight: 800; color: var(--mute); }
     .cust-name { width: 100%; min-height: 44px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; font-size: 16px; font-weight: 800; box-sizing: border-box; }
-    .cust-swatches { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+    .cust-swatches { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
     .cust-swatch { min-height: 44px; border-radius: 12px; border: 2px solid transparent; color: #101820; font-size: 18px; font-weight: 900; touch-action: manipulation; }
     .cust-swatch[aria-pressed="true"] { border-color: var(--text); }
     .cust-day-actions { padding: 0; }
@@ -2518,13 +2518,21 @@
     // sessions, records and the week planner treat it like any built-in day. Its lifts live in state.dayCustom[id].
     const CUSTOM_PALETTE = [
       { id: "orange", name: "Orange", color: "#ff6b4a" },
-      { id: "blue", name: "Blue", color: "#4aa8ff" },
-      { id: "green", name: "Green", color: "#5dcf6e" },
-      { id: "purple", name: "Purple", color: "#a78bfa" },
+      { id: "red", name: "Red", color: "#ef4444" },
       { id: "pink", name: "Pink", color: "#ff6fb1" },
-      { id: "amber", name: "Amber", color: "#ffb020" },
+      { id: "magenta", name: "Magenta", color: "#e879f9" },
+      { id: "purple", name: "Purple", color: "#a78bfa" },
+      { id: "indigo", name: "Indigo", color: "#818cf8" },
+      { id: "blue", name: "Blue", color: "#4aa8ff" },
+      { id: "cyan", name: "Cyan", color: "#22d3ee" },
       { id: "teal", name: "Teal", color: "#2dd4bf" },
-      { id: "slate", name: "Slate", color: "#c5ccd6" }
+      { id: "green", name: "Green", color: "#5dcf6e" },
+      { id: "forest", name: "Forest", color: "#1f9d55" },
+      { id: "amber", name: "Amber", color: "#ffb020" },
+      { id: "yellow", name: "Yellow", color: "#f5d547" },
+      { id: "copper", name: "Copper", color: "#c9844a" },
+      { id: "slate", name: "Slate", color: "#c5ccd6" },
+      { id: "white", name: "White", color: "#f4f6f8" }
     ];
     const CUSTOM_DAY_LIMIT = 7;
     const CUSTOM_NAME_MAX = 16;
@@ -2535,8 +2543,12 @@
       return String(value == null ? "" : value).replace(/[<>"\u0000-\u001f]/g, "").replace(/\s+/g, " ").trim().slice(0, CUSTOM_NAME_MAX).trim();
     }
     function cleanCustomColor(value) {
-      const hit = CUSTOM_PALETTE.find(item => item.color === String(value || "").toLowerCase());
-      return hit ? hit.color : CUSTOM_PALETTE[0].color;
+      const raw = String(value || "").toLowerCase();
+      const hit = CUSTOM_PALETTE.find(item => item.color === raw);
+      if (hit) return hit.color;
+      // Keep a colour already saved on a day, even if it is no longer in the palette.
+      if (/^#[0-9a-f]{6}$/.test(raw)) return raw;
+      return CUSTOM_PALETTE[0].color;
     }
     function normalizeCustomProgram(raw) {
       const out = { days: [], meta: {}, next: 1 };
@@ -7096,6 +7108,9 @@
 
     let exercisesBrowseTab = "splits";
     let exercisesLibraryQuery = "";
+    // v275: groups start closed each visit. Open details are kept only while you stay on this screen.
+    let browseKeepOpen = false;
+    let browseOpenSnap = null;
     let exercisesBrowseEditing = false;
     let customEditing = false;
     let customRemoveConfirm = null;
@@ -7113,6 +7128,8 @@
       rememberOnLeave();
       cancelLongPress();
       closeSettings();
+      browseKeepOpen = false;
+      browseOpenSnap = null;
       view = "exercisesBrowse";
       render();
       window.scrollTo(0, 0);
@@ -8139,7 +8156,7 @@
               ? renderBrowseAddForm(dayKey)
               : '<button type="button" class="browse-add-btn" data-browse-add-open="' + escapeHtml(dayKey) + '">+ Add exercise</button>';
           }
-          return '<details class="browse-split" data-browse-workout="' + escapeHtml(dayKey) + '" open><summary' + color + ">" + escapeHtml(meta.name) + " <em>" + exercises.length + "</em></summary>" + head + "<ul class=\"browse-day\" style=\"margin:0 16px 12px;padding:0;list-style:none\">" + items + "</ul>" + tools + "</details>";
+          return '<details class="browse-split" data-browse-workout="' + escapeHtml(dayKey) + '"><summary' + color + ">" + escapeHtml(meta.name) + " <em>" + exercises.length + "</em></summary>" + head + "<ul class=\"browse-day\" style=\"margin:0 16px 12px;padding:0;list-style:none\">" + items + "</ul>" + tools + "</details>";
         }).join("");
         let resetSplit = "";
         if (exercisesBrowseEditing && splitIsCustomized(pid)) {
@@ -8179,8 +8196,28 @@
           return "<li>" + browseExerciseRowHtml(item.id, item.name, meta, 'data-library-id="' + escapeHtml(item.id || "") + '"') + "</li>";
         }).join("");
         const color = group.color ? " style=\"border-left: 4px solid " + group.color + "\"" : "";
-        return '<details class="browse-split browse-lib-group" data-library-group="' + escapeHtml(group.id) + '" open><summary' + color + ">" + escapeHtml(group.name) + " <em>" + group.items.length + "</em></summary><ul class=\"browse-day\" style=\"margin:0 16px 12px;padding:0;list-style:none\">" + items + "</ul></details>";
+        return '<details class="browse-split browse-lib-group" data-library-group="' + escapeHtml(group.id) + '"><summary' + color + ">" + escapeHtml(group.name) + " <em>" + group.items.length + "</em></summary><ul class=\"browse-day\" style=\"margin:0 16px 12px;padding:0;list-style:none\">" + items + "</ul></details>";
       }).join("");
+    }
+
+    function browseOpenKeys() {
+      return Array.prototype.map.call(document.querySelectorAll("#exercisesBrowseBody details.browse-split[open]"), function (el) {
+        return el.getAttribute("data-browse-workout") || el.getAttribute("data-library-group") || "";
+      }).filter(Boolean);
+    }
+
+    function applyBrowseGroupOpen() {
+      const searching = exercisesBrowseTab === "library" && !!(exercisesLibraryQuery || "").trim();
+      document.querySelectorAll("#exercisesBrowseBody details.browse-split").forEach(function (el) {
+        const key = el.getAttribute("data-browse-workout") || el.getAttribute("data-library-group") || "";
+        const force = !!(key && (key === browseAddDay
+          || (browseSchemeEdit && browseSchemeEdit.dayKey === key)
+          || (browseRemoveConfirm && browseRemoveConfirm.dayKey === key)
+          || customRemoveConfirm === key));
+        const on = searching || force || (browseKeepOpen && browseOpenSnap && browseOpenSnap.has(key));
+        if (on) el.setAttribute("open", "");
+        else el.removeAttribute("open");
+      });
     }
 
     function renderExercisesBrowse() {
@@ -8188,6 +8225,7 @@
       if (!body) return;
       const tab = exercisesBrowseTab === "library" ? "library" : "splits";
       if (tab !== "splits") { exercisesBrowseEditing = false; customEditing = false; }
+      browseOpenSnap = browseKeepOpen ? new Set(browseOpenKeys()) : new Set();
       const note = document.getElementById("exercisesBrowseNote");
       if (note) {
         if (tab === "library") {
@@ -8209,6 +8247,8 @@
       if (search && search.value !== exercisesLibraryQuery) search.value = exercisesLibraryQuery;
       if (view !== "exercisesBrowse") closeBrowseExercise();
       body.innerHTML = tab === "library" ? renderExercisesBrowseLibrary() : renderExercisesBrowseSplits();
+      applyBrowseGroupOpen();
+      browseKeepOpen = true;
     }
 
     function setExercisesBrowseTab(tab) {
@@ -8223,6 +8263,8 @@
         browseSchemeEdit = null;
       }
       closeBrowseExercise();
+      browseKeepOpen = false;
+      browseOpenSnap = null;
       if (exercisesBrowseTab === next && view === "exercisesBrowse") {
         renderExercisesBrowse();
         return;
@@ -13423,7 +13465,10 @@
       exercisesLibraryQuery = event.target.value || "";
       if (exercisesBrowseTab === "library" && view === "exercisesBrowse") {
         const body = document.getElementById("exercisesBrowseBody");
-        if (body) body.innerHTML = renderExercisesBrowseLibrary();
+        if (body) {
+          body.innerHTML = renderExercisesBrowseLibrary();
+          applyBrowseGroupOpen();
+        }
       }
     });
     document.getElementById("exercisesBrowseBody").addEventListener("click", function (event) {
