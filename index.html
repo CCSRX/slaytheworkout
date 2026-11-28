@@ -9604,8 +9604,10 @@
         const hour = new Date(started).getHours();
         const early = hour < 7;
         const late = hour >= 21;
+        const midnight = hour < 4;
         if (kind === "early" && !early) return false;
         if (kind === "late" && !late) return false;
+        if (kind === "midnight" && !midnight) return false;
         date = session.date;
         return true;
       });
@@ -9624,6 +9626,191 @@
         if (dates[sunday]) date = sunday;
       });
       return { best: date ? 1 : 0, date: date };
+    }
+
+
+    // v276: extra matchers so new bro badges count swapped lifts and custom days, without changing older badges.
+    function achievementEntryFits(exId, entry, session, ids, nameRe) {
+      if (ids && ids.length && achievementEntryMatches(exId, entry, ids)) return true;
+      return !!(nameRe && nameRe.test(String(achievementEntryName(exId, entry, session) || "")));
+    }
+
+    function achievementMuscleOf(exId, entry, session) {
+      const variant = entryVariant(entry, exId);
+      const mapped = muscleGroupFor(variant) || muscleGroupFor(exId);
+      if (mapped) return mapped;
+      const ex = (session ? findExercise(session.day, exId) : null) || EXERCISES[exId] || CUSTOM_EXERCISES[exId] || ADDED_EXERCISES[exId];
+      if (ex) {
+        const g = exerciseMuscleGroup(ex);
+        if (g) return g;
+      }
+      return inferLibraryGroup(achievementEntryName(exId, entry, session)) || "";
+    }
+
+    function sessionHasLegWork(session) {
+      if (!sessionHasSets(session)) return false;
+      if (LEG_DAYS.indexOf(session.day) >= 0) return true;
+      return Object.keys(session.exercises || {}).some(function (exId) {
+        const entry = session.exercises[exId];
+        if (!loggedSets(entry).length) return false;
+        const m = achievementMuscleOf(exId, entry, session);
+        return m === "quads" || m === "hamstrings" || m === "glutes";
+      });
+    }
+
+    function countSetsFitting(ids, nameRe, target) {
+      let count = 0, date = "";
+      const sessions = (state.sessions || []).slice().sort(function (a, b) {
+        return String(a.date).localeCompare(String(b.date));
+      });
+      sessions.forEach(function (session) {
+        Object.keys(session.exercises || {}).forEach(function (exId) {
+          const entry = session.exercises[exId];
+          if (!achievementEntryFits(exId, entry, session, ids, nameRe)) return;
+          const n = loggedSets(entry).length;
+          if (!n) return;
+          count += n;
+          if (!date && target > 0 && count >= target) date = session.date;
+        });
+      });
+      return { best: count, date: date };
+    }
+
+    function countDatesFitting(ids, nameRe, target) {
+      const dates = {};
+      let count = 0, date = "";
+      const sessions = (state.sessions || []).slice().sort(function (a, b) {
+        return String(a.date).localeCompare(String(b.date));
+      });
+      sessions.forEach(function (session) {
+        if (dates[session.date] || !sessionHasSets(session)) return;
+        const hit = Object.keys(session.exercises || {}).some(function (exId) {
+          const entry = session.exercises[exId];
+          return achievementEntryFits(exId, entry, session, ids, nameRe) && loggedSets(entry).length;
+        });
+        if (!hit) return;
+        dates[session.date] = true;
+        count += 1;
+        if (!date && target > 0 && count >= target) date = session.date;
+      });
+      return { best: count, date: date };
+    }
+
+    function gapReturnProgress(minDays, test) {
+      const dates = [];
+      const seen = {};
+      const sessions = (state.sessions || []).slice().sort(function (a, b) {
+        return String(a.date).localeCompare(String(b.date));
+      });
+      sessions.forEach(function (session) {
+        if (!sessionHasSets(session) || seen[session.date]) return;
+        if (test && !test(session)) return;
+        seen[session.date] = true;
+        dates.push(session.date);
+      });
+      let date = "";
+      for (let i = 1; i < dates.length; i += 1) {
+        const gap = Math.round((new Date(dates[i] + "T12:00:00") - new Date(dates[i - 1] + "T12:00:00")) / 86400000);
+        if (gap >= minDays) { date = dates[i]; break; }
+      }
+      return { best: date ? 1 : 0, date: date };
+    }
+
+    function prPartyProgress(target) {
+      const bests = {};
+      let best = 0, date = "";
+      const sessions = (state.sessions || []).slice().sort(function (a, b) {
+        return String(a.date).localeCompare(String(b.date)) || String(a.updatedAt || "").localeCompare(String(b.updatedAt || ""));
+      });
+      sessions.forEach(function (session) {
+        let hits = 0;
+        Object.keys(session.exercises || {}).forEach(function (exId) {
+          const entry = session.exercises[exId];
+          let heavy = 0, load = 0;
+          (entry.sets || []).forEach(function (row) {
+            if (!setHasReps(row)) return;
+            const kg = typedSetKg(row);
+            const reps = Number(row.reps) || 0;
+            if (kg > heavy) heavy = kg;
+            const setLoad = kg * reps;
+            if (setLoad > load) load = setLoad;
+          });
+          if (heavy <= 0 && load <= 0) return;
+          const prev = bests[exId];
+          if (prev && (heavy > prev.heavy + 1e-6 || load > prev.load + 1e-6)) hits += 1;
+          if (!prev || heavy > prev.heavy || load > prev.load) {
+            bests[exId] = { heavy: Math.max(heavy, prev ? prev.heavy : 0), load: Math.max(load, prev ? prev.load : 0) };
+          }
+        });
+        if (hits > best) best = hits;
+        if (!date && hits >= target) date = session.date;
+      });
+      return { best: best, date: date };
+    }
+
+    function oneSessionSetCountProgress(target) {
+      let best = 0, date = "", name = "";
+      const sessions = (state.sessions || []).slice().sort(function (a, b) {
+        return String(a.date).localeCompare(String(b.date));
+      });
+      sessions.forEach(function (session) {
+        Object.keys(session.exercises || {}).forEach(function (exId) {
+          const entry = session.exercises[exId];
+          const n = loggedSets(entry).length;
+          if (n > best) {
+            best = n;
+            name = achievementEntryName(exId, entry, session);
+          }
+          if (!date && target > 0 && n >= target) date = session.date;
+        });
+      });
+      return { best: best, date: date, name: name };
+    }
+
+    function firstWeekdaySessionProgress(weekday) {
+      let date = "";
+      const sessions = (state.sessions || []).slice().sort(function (a, b) {
+        return String(a.date).localeCompare(String(b.date));
+      });
+      sessions.some(function (session) {
+        if (!sessionHasSets(session) || weekdayOfStamp(session.date) !== weekday) return false;
+        date = session.date;
+        return true;
+      });
+      return { best: date ? 1 : 0, date: date };
+    }
+
+    function firstWeekdayFittingProgress(weekday, ids, nameRe) {
+      let date = "", name = "";
+      const sessions = (state.sessions || []).slice().sort(function (a, b) {
+        return String(a.date).localeCompare(String(b.date));
+      });
+      sessions.some(function (session) {
+        if (weekdayOfStamp(session.date) !== weekday) return false;
+        return Object.keys(session.exercises || {}).some(function (exId) {
+          const entry = session.exercises[exId];
+          if (!achievementEntryFits(exId, entry, session, ids, nameRe) || !loggedSets(entry).length) return false;
+          date = session.date;
+          name = achievementEntryName(exId, entry, session);
+          return true;
+        });
+      });
+      return { best: date ? 1 : 0, date: date, name: name };
+    }
+
+    function countLegSessionsProgress(target) {
+      const dates = {};
+      let count = 0, date = "";
+      const sessions = (state.sessions || []).slice().sort(function (a, b) {
+        return String(a.date).localeCompare(String(b.date));
+      });
+      sessions.forEach(function (session) {
+        if (!sessionHasLegWork(session) || dates[session.date]) return;
+        dates[session.date] = true;
+        count += 1;
+        if (!date && target > 0 && count >= target) date = session.date;
+      });
+      return { best: count, date: date };
     }
 
     function evaluateAchievements() {
@@ -9714,8 +9901,50 @@
       badges.push(makeCountBadge("bro-night-owl", "bro", "Night Owl Pump", "Start a workout at 21:00 or later.", nightOwl.best, 1, nightOwl.date, "flag", { progressText: nightOwl.date ? "Done" : "Not yet" }));
       const shrugs = countSetsOnIds(ACHIEVEMENT_SHRUGS, 50);
       badges.push(makeCountBadge("bro-shrug-life", "bro", "Shrug Life", "Log 50 shrug sets in total.", shrugs.best, 50, shrugs.date, "count", { progressText: shrugs.best + " / 50 sets" }));
-      const calfSess = countDatesOnIds(ACHIEVEMENT_CALVES, 20);
+            const calfSess = countDatesOnIds(ACHIEVEMENT_CALVES, 20);
       badges.push(makeCountBadge("bro-calf", "bro", "Calf Commitment", "Train calves in 20 sessions. They’re famously stubborn.", calfSess.best, 20, calfSess.date, "count", { progressText: calfSess.best + " / 20 sessions" }));
+
+      // v276: a fresh batch of bro badges. Older ones above are unchanged.
+      const neckSess = countDatesFitting(["neckFlex", "neckExt"], /\bneck\b/i, 10);
+      badges.push(makeCountBadge("bro-neck", "bro", "No Pencil Neck", "Train neck in 10 sessions. Your shirts will thank you.", neckSess.best, 10, neckSess.date, "count", { progressText: neckSess.best + " / 10 sessions" }));
+      const comeback = gapReturnProgress(14);
+      badges.push(makeCountBadge("bro-comeback", "bro", "I’m Back, Baby", "Train again after 14 or more days off.", comeback.best, 1, comeback.date, "flag", { progressText: comeback.date ? "Done" : "Not yet" }));
+      const prodigal = gapReturnProgress(30);
+      badges.push(makeCountBadge("bro-prodigal", "bro", "The Prodigal Lifter", "Train again after 30 or more days off. The rack missed you.", prodigal.best, 1, prodigal.date, "flag", { progressText: prodigal.date ? "Done" : "Not yet" }));
+      const legsBack = gapReturnProgress(14, sessionHasLegWork);
+      badges.push(makeCountBadge("bro-legs-comeback", "bro", "Back on the Squat Rack", "Train legs again after 14 or more days without them. Custom days count if the lifts are leg work.", legsBack.best, 1, legsBack.date, "flag", { progressText: legsBack.date ? "Done" : "Not yet" }));
+      const midnight = startHourProgress("midnight");
+      badges.push(makeCountBadge("bro-midnight", "bro", "After Midnight Pump", "Start a workout between 00:00 and 03:59.", midnight.best, 1, midnight.date, "flag", { progressText: midnight.date ? "Done" : "Not yet" }));
+      const party = prPartyProgress(3);
+      badges.push(makeCountBadge("bro-pr-party", "bro", "PR Party", "Hit personal bests on three different lifts in one session.", party.best, 3, party.date, "count", { progressText: party.best + " / 3 lifts in one session" }));
+      const lats = countSetsFitting(ACHIEVEMENT_PULLUPS.concat(["wideLatPulldown", "neutralLatPulldown", "closeLatPulldown", "latPulldown", "underhandPulldown"]), /pull-?ups?|chin-?ups?|pulldowns?/i, 50);
+      badges.push(makeCountBadge("bro-lats", "bro", "Lat Spreader", "Log 50 pulldown or pull-up sets in total. Swapped lifts count.", lats.best, 50, lats.date, "count", { progressText: lats.best + " / 50 sets" }));
+      const rows = countSetsFitting(["rows", "dbRows", "chestSupportedRow", "cableRow", "tBarRow", "meadowsRow", "pendlayRow"], /\brows?\b/i, 50);
+      badges.push(makeCountBadge("bro-rows", "bro", "Rowdogg", "Log 50 row sets in total.", rows.best, 50, rows.date, "count", { progressText: rows.best + " / 50 sets" }));
+      const laterals = countSetsFitting(["laterals", "cableLaterals", "machineLaterals"], /lateral raise|side raise|side lateral/i, 50);
+      badges.push(makeCountBadge("bro-laterals", "bro", "Cannonball Delts", "Log 50 lateral raise sets in total.", laterals.best, 50, laterals.date, "count", { progressText: laterals.best + " / 50 sets" }));
+      const tris = countSetsFitting(["skulls", "cgBench", "pushdowns", "ohExtensions", "kickbacks"], /tricep|skull|pushdown|overhead.*extension|close-?grip|diamond push|bench dip/i, 50);
+      badges.push(makeCountBadge("bro-triceps", "bro", "Horseshoe Factory", "Log 50 triceps sets in total.", tris.best, 50, tris.date, "count", { progressText: tris.best + " / 50 sets" }));
+      const absSess = countDatesFitting(["hangingLegRaises", "legRaises", "captainsChair", "reverseCrunches", "crunches", "planks", "abWheel"], /crunch|\bplanks?\b|leg raise|knee raise|ab wheel|rollout|\babs?\b|sit-?ups?/i, 20);
+      badges.push(makeCountBadge("bro-abs", "bro", "Ab-solutely", "Train abs in 20 sessions. Yes, they count.", absSess.best, 20, absSess.date, "count", { progressText: absSess.best + " / 20 sessions" }));
+      const rear = countSetsFitting(["facePulls", "rearDelts"], /face pull|rear delt|reverse pec|reverse fly/i, 40);
+      badges.push(makeCountBadge("bro-face-pulls", "bro", "Rear Delt Insurance", "Log 40 face-pull or rear-delt sets in total. Future you has shoulders.", rear.best, 40, rear.date, "count", { progressText: rear.best + " / 40 sets" }));
+      const glutes = countDatesFitting(["hipThrust", "gluteBridge", "hipThrusts"], /hip thrust|glute bridge|\bglute/i, 15);
+      badges.push(makeCountBadge("bro-glutes", "bro", "Glute Drive", "Train hip thrusts or glute bridges in 15 sessions.", glutes.best, 15, glutes.date, "count", { progressText: glutes.best + " / 15 sessions" }));
+      const deads = countSetsFitting(ACHIEVEMENT_DEADLIFTS.concat(["deadlift", "convDeadlift", "sumoDeadlift", "trapBarDeadlift"]), /deadlifts?/i, 40);
+      badges.push(makeCountBadge("bro-deadlifts", "bro", "Dead Serious", "Log 40 deadlift sets in total, including Romanian and swapped variations.", deads.best, 40, deads.date, "count", { progressText: deads.best + " / 40 sets" }));
+      const fourKg = displayAmountToKg(usesLb() ? 405 : 180);
+      const four = heaviestAnyTypedProgress(fourKg);
+      badges.push(makeCountBadge("bro-four-plate", "bro", "Four-Plate Club", "A working set at " + formatWeightWithUnit(fourKg) + " or heavier. That’s four plates a side.", four.best, fourKg, four.date, "weight", { liftName: four.name, progressText: formatWeightWithUnit(four.best) + " / " + formatWeightWithUnit(fourKg) }));
+      const squatSun = firstWeekdayFittingProgress(0, ACHIEVEMENT_SQUATS_ALL, /\bsquats?\b/i);
+      badges.push(makeCountBadge("bro-squat-sunday", "bro", "Squat Sunday", "Log a squat on a Sunday. Any program day counts.", squatSun.best, 1, squatSun.date, "flag", { liftName: squatSun.name, progressText: squatSun.date ? "Done" : "Not yet" }));
+      const legsShow = countLegSessionsProgress(10);
+      badges.push(makeCountBadge("bro-legs-showed-up", "bro", "Legs Showed Up", "Train legs in 10 sessions. Custom days count when the lifts are leg work.", legsShow.best, 10, legsShow.date, "count", { progressText: legsShow.best + " / 10 sessions" }));
+      const friday = firstWeekdaySessionProgress(5);
+      badges.push(makeCountBadge("bro-friday", "bro", "Full Send Friday", "Log a training session on a Friday.", friday.best, 1, friday.date, "flag", { progressText: friday.date ? "Done" : "Not yet" }));
+      const oneMore = oneSessionSetCountProgress(6);
+      badges.push(makeCountBadge("bro-one-more", "bro", "One More, Bro", "Log six or more working sets of the same lift in one session.", oneMore.best, 6, oneMore.date, "count", { liftName: oneMore.name, progressText: oneMore.best + " / 6 sets in one session" }));
+
       const bodyKg = Number(normalizeBodyWeight(state.bodyWeight)) || 0;
       if (bodyKg) {
         const benchBro = liftProgress(ACHIEVEMENT_BENCHES, bodyKg);
@@ -9813,14 +10042,14 @@
       const badges = evaluateAchievements();
       const groups = [
         { id: "starter", title: "Starter" },
+        { id: "bro", title: "Bro Culture" },
         { id: "advanced", title: "Advanced" },
         { id: "consistency", title: "Consistency" },
         { id: "volume", title: "Volume" },
         { id: "progression", title: "Progression" },
         { id: "records", title: "Records" },
         { id: "sessions", title: "Sessions" },
-        { id: "other", title: "Other" },
-        { id: "bro", title: "Bro Culture" }
+        { id: "other", title: "Other" }
       ];
       body.innerHTML = groups.map(function (group) {
         const items = badges.filter(function (b) { return b.group === group.id; });
