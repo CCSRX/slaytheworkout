@@ -1281,11 +1281,27 @@
     .browse-ex-meta, .browse-ex-last { margin: 0 0 12px; color: var(--mute); font-size: 14px; font-weight: 700; }
     .browse-ex-best { margin: 0 0 4px; font-size: 13px; font-weight: 700; color: var(--mute); }
     .browse-ex-best-val { margin: 0 0 14px; font-size: 22px; font-weight: 800; }
-    #browseExOverlay .settings-panel { max-height: calc(100dvh - 32px - var(--sat) - var(--nav-height) - var(--sab)); overflow-y: auto; background: var(--bg); }
+    #browseExOverlay { padding-left: 8px; padding-right: 8px; }
+    #browseExOverlay .settings-panel { width: 100%; max-width: none; padding: 8px 8px 12px; max-height: calc(100dvh - 24px - var(--sat) - var(--nav-height) - var(--sab)); overflow-y: auto; background: var(--bg); }
+    #browseExOverlay .settings-head { margin: 0 0 6px; }
     #browseExOverlay .settings-head h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
     #browseExOverlay .exercise-row { margin: 0; }
-    #browseExOverlay .exercise-card { margin: 0; }
+    #browseExOverlay .exercise-card { margin: 0; padding: 14px 12px 16px; }
     #browseExOverlay .exercise-btn { cursor: default; }
+    #browseExOverlay .browse-ex-log .ex-card-body { padding-right: 156px; min-height: 168px; }
+    #browseExOverlay .browse-ex-log .ex-muscle { width: 148px; }
+    #browseExOverlay .browse-ex-log h2,
+    #browseExOverlay .browse-ex-log .log-title-row h2 { margin: 0; font-size: 24px; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; }
+    #browseExOverlay .browse-ex-log .scheme,
+    #browseExOverlay .browse-ex-log .scheme-tap { font-size: 16px; }
+    #browseExOverlay .browse-ex-log .ex-last-chip { font-size: 15px; padding: 5px 12px; }
+    #browseExOverlay .browse-ex-log .ex-hint.next-session,
+    #browseExOverlay .browse-ex-log .last-performance,
+    #browseExOverlay .browse-ex-log .next-session,
+    #browseExOverlay .browse-ex-log .ex-last-empty { font-size: 15px; }
+    #browseExOverlay .browse-ex-log .rep-btn { font-size: 16px; min-height: 44px; }
+    #browseExOverlay .browse-ex-log .weight-row label { font-size: 12px; }
+    #browseExOverlay .browse-ex-log .weight-row input { font-size: 18px; min-height: 52px; }
     .ach-screen .history-note { margin-top: 8px; }
     .ach-group { margin: 18px 0 8px; }
     .ach-group h2 { margin: 0 0 10px; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--mute); }
@@ -1804,13 +1820,10 @@
     <header>
       <p class="eyebrow">Your training</p>
       <h1>Exercises</h1>
-      <p class="history-note" id="exercisesBrowseNote">Every split and workout, with sets and reps. This is a browse view — it doesn’t change your program.</p>
+      <p class="history-note" id="exercisesBrowseNote">Every split and workout, with sets and reps. Tap an exercise to open its card and log or edit sets.</p>
       <div class="breath-mode" id="exercisesBrowseTabs" role="group" aria-label="Exercises view">
         <button type="button" id="exercisesTabSplits" data-browse-tab="splits" aria-pressed="true">Splits</button>
         <button type="button" id="exercisesTabLibrary" data-browse-tab="library" aria-pressed="false">Library</button>
-      </div>
-      <div class="browse-edit-bar" id="exercisesBrowseEditBar">
-        <button type="button" class="browse-edit-toggle" id="exercisesBrowseEdit" aria-pressed="false">Edit</button>
       </div>
     </header>
     <div id="exercisesLibrarySearchWrap" hidden>
@@ -2886,6 +2899,19 @@
             };
           }
         }
+        Object.keys(savedDay).forEach(function (id) {
+          if (merged[dayKey][id]) return;
+          let extraRows = savedDay[id] || [];
+          if (extraRows && !Array.isArray(extraRows) && Array.isArray(extraRows.sets)) extraRows = extraRows.sets;
+          if (!Array.isArray(extraRows) || !extraRows.some(setHasReps)) return;
+          merged[dayKey][id] = extraRows.slice(0, MAX_LOG_SETS).map(function (savedRow) {
+            savedRow = savedRow || emptySetLog();
+            return {
+              weight: savedRow.weight == null ? "" : storedWeight(String(savedRow.weight)),
+              reps: savedRow.reps == null ? "" : String(savedRow.reps)
+            };
+          });
+        });
       }
       return merged;
     }
@@ -3381,6 +3407,9 @@
       render();
     }
 
+    var browseExerciseId = null;
+    var browseLogDay = null;
+
     function findExercise(dayKey, exerciseId) {
       const exercises = ROUTINE[dayKey] || [];
       for (let i = 0; i < exercises.length; i += 1) {
@@ -3388,7 +3417,31 @@
           return exercises[i];
         }
       }
+      if (browseExerciseId && exerciseId === browseExerciseId && browseLogDay && dayKey === browseLogDay) {
+        return EXERCISES[exerciseId] || CUSTOM_EXERCISES[exerciseId] || ADDED_EXERCISES[exerciseId] || null;
+      }
       return null;
+    }
+
+    function isBrowseLogging() {
+      return !!(browseExerciseId && browseLogDay);
+    }
+
+    function activeLogDay() {
+      return isBrowseLogging() ? browseLogDay : state.currentDay;
+    }
+
+    function activeLogId() {
+      return isBrowseLogging() ? browseExerciseId : activeExerciseId;
+    }
+
+    function loggingRoot() {
+      return isBrowseLogging() ? document.getElementById("browseExBody") : document.getElementById("exercises");
+    }
+
+    function loggingWeightInput() {
+      const root = loggingRoot();
+      return root ? root.querySelector("#exerciseWeight") : document.getElementById("exerciseWeight");
     }
 
     function firstWeight(rows) {
@@ -4104,6 +4157,12 @@
     }
 
     function prepareExerciseForToday(day, exerciseId) {
+      if (!state.logs[day]) state.logs[day] = emptyDayLog(day);
+      if (!Array.isArray(state.logs[day][exerciseId])) {
+        const ready = findExercise(day, exerciseId) || (typeof ensureLibraryExercise === "function" ? ensureLibraryExercise(exerciseId) : (EXERCISES[exerciseId] || CUSTOM_EXERCISES[exerciseId] || ADDED_EXERCISES[exerciseId]));
+        if (!ready) return;
+        state.logs[day][exerciseId] = emptyExerciseLog(ready);
+      }
       syncLogVariant(day, exerciseId);
       const today = fileStamp(new Date());
       if (!state.logDates[day]) state.logDates[day] = {};
@@ -5333,25 +5392,27 @@
       if (!state.updatedAt) {
         state.updatedAt = emptyUpdatedAt();
       }
-      state.updatedAt[state.currentDay] = new Date().toISOString();
+      const day = activeLogDay();
+      if (day) state.updatedAt[day] = new Date().toISOString();
     }
 
     function removeLoggedSet(exercise, setIndex) {
-      const logDate = state.logDates[state.currentDay] && state.logDates[state.currentDay][exercise.id];
+      const day = activeLogDay();
+      const logDate = state.logDates[day] && state.logDates[day][exercise.id];
       if (logDate && logDate !== fileStamp(new Date())) {
-        prepareExerciseForToday(state.currentDay, exercise.id);
+        prepareExerciseForToday(day, exercise.id);
         saveState();
         render();
         return false; // A hold spanning midnight must not copy yesterday's reps into today.
       }
-      const rows = state.logs[state.currentDay][exercise.id] || [];
+      const rows = (state.logs[day] && state.logs[day][exercise.id]) || [];
       if (lastLoggedSetIndex(rows) !== setIndex || !setHasReps(rows[setIndex])) {
         return false;
       }
       rows[setIndex].reps = "";
       trimTrailingEmptySets(rows);
       markDayUpdated();
-      upsertExerciseSession(state.currentDay, exercise.id);
+      upsertExerciseSession(day, exercise.id);
       saveState();
       editingSetIndex = null;
       selectedReps = "";
@@ -5361,7 +5422,7 @@
     }
 
     function selectSetSquare(exercise, setIndex) {
-      const rows = state.logs[state.currentDay][exercise.id] || [];
+      const rows = (state.logs[activeLogDay()] && state.logs[activeLogDay()][exercise.id]) || [];
       if (editingSetIndex === setIndex) {
         editingSetIndex = null;
         selectedReps = "";
@@ -5375,7 +5436,8 @@
     }
 
     function firstOpenSetIndex(exercise) {
-      const rows = state.logs[state.currentDay][exercise.id] || [];
+      const day = activeLogDay();
+      const rows = (state.logs[day] && state.logs[day][exercise.id]) || [];
       const shown = visibleLogSets(rows, prescribedSets(exercise));
       const empty = firstEmptyLogIndex(rows, shown);
       if (empty !== -1) {
@@ -5875,17 +5937,20 @@
       saveState();
     }
 
-    function renderLoggingMenu(exercise, dayKey) {
+    function renderLoggingMenu(exercise, dayKey, opts) {
+      opts = opts || {};
       const rows = state.logs[dayKey][exercise.id];
       const shown = visibleSets(exercise);
       const editingRow = editingSetIndex !== null && rows[editingSetIndex] && setHasReps(rows[editingSetIndex]) ? rows[editingSetIndex] : null;
       const weight = formatWeight(editingRow ? String(editingRow.weight || "") : currentWeight(rows, dayKey, exercise.id));
       const parts = [];
       parts.push('<section class="exercise logging">');
-      parts.push('<div class="log-title-row">');
-      parts.push("<h2>" + escapeHtml(exercise.name) + "</h2>");
-      parts.push(previewButton(exercise));
-      parts.push("</div>");
+      if (!opts.fromBrowse) {
+        parts.push('<div class="log-title-row">');
+        parts.push("<h2>" + escapeHtml(exercise.name) + "</h2>");
+        parts.push(previewButton(exercise));
+        parts.push("</div>");
+      }
       const schemeHtml = renderSchemeEditor(exercise, shown);
       const schemeInline = schemeHtml.indexOf('class="scheme-editor"') === -1;
       // Sets × reps button (or its editor) sits on its own line above the weight field.
@@ -5909,7 +5974,7 @@
       parts.push("</div>");
       // Sets and rep buttons come first so they fit on screen without scrolling; notes follow below.
       parts.push(renderSetIndicators(exercise, rows));
-      const nextUp = nextExerciseAfter(dayKey, exercise.id);
+      const nextUp = opts.fromBrowse ? null : nextExerciseAfter(dayKey, exercise.id);
       if (nextUp && exerciseSetsComplete(exercise, rows)) {
         parts.push('<button type="button" class="next-exercise-btn" data-action="open-exercise" data-ex="' + nextUp.id + '">Next exercise: ' + escapeHtml(displayExercise(nextUp).name) + '</button>');
       }
@@ -5919,7 +5984,8 @@
         parts.push('<p class="rep-limit">Maximum 9 sets reached.</p>');
       }
       parts.push('<p class="last-performance">' + escapeHtml(lastPerformanceText(dayKey, exercise)) + '</p>');
-      parts.push('<p id="nextSession" class="next-session" aria-live="polite">' + escapeHtml(nextSessionSuggestion(exercise, rows)) + '</p>');
+      const hint = opts.fromBrowse ? browseNextSessionHint(exercise, rows) : nextSessionSuggestion(exercise, rows);
+      parts.push('<p id="nextSession" class="next-session" aria-live="polite">' + escapeHtml(hint) + '</p>');
       const warmup = warmupReminderText(exercise, rows, dayKey);
       if (warmup) parts.push('<p class="warmup-note">' + escapeHtml(warmup) + '</p>');
       if (exercise.tip) parts.push('<p class="warmup-note exercise-tip">' + escapeHtml(exercise.tip) + '</p>');
@@ -5977,7 +6043,13 @@
       if (view === "exerciseSummary") renderExerciseSummary();
       if (view === "achievements") renderAchievements();
       if (view === "exercisesBrowse") renderExercisesBrowse();
-      if (view !== "workout") return;
+      if (view !== "exercisesBrowse") closeBrowseExercise();
+      if (view !== "workout") {
+        const leftover = document.getElementById("exercises");
+        if (leftover && leftover.querySelector("#exerciseWeight")) leftover.innerHTML = "";
+        if (view === "exercisesBrowse" && browseExerciseId) refreshBrowseExerciseCard();
+        return;
+      }
 
       const dayKey = state.currentDay;
       const meta = DAY_META[dayKey];
@@ -6389,6 +6461,7 @@
 
     // The one way into a day from home: week strip (incl. Next up / Resume), today card, bottom-nav Log.
     function enterDay(dayKey) {
+      closeBrowseExercise();
       openDay(dayKey);
       const target = resumeTarget(dayKey);
       if (!target) { forgetResume(dayKey); return; }
@@ -6510,8 +6583,6 @@
     let browseResetConfirm = null;
     let browseSchemeEdit = null;
     let browseSchemeDraft = null;
-    let browseExerciseId = null;
-
     function goExercisesBrowse() {
       rememberOnLeave();
       cancelLongPress();
@@ -6948,39 +7019,126 @@
       return "";
     }
 
+    function browseLogDayFor(exercise, dayHint) {
+      const days = dayOrder();
+      if (dayHint && days.includes(dayHint)) return dayHint;
+      const inProgram = days.find(function (d) {
+        return (ROUTINE[d] || []).some(function (e) { return e.id === exercise.id; });
+      });
+      if (inProgram) return inProgram;
+      if (state.currentDay && days.includes(state.currentDay)) return state.currentDay;
+      return days[0] || state.currentDay || "push";
+    }
+
+    function restoreTodayBrowseLog(day, exercise) {
+      const today = fileStamp(new Date());
+      const rows = state.logs[day] && state.logs[day][exercise.id];
+      if (rows && rows.some(setHasReps)) return;
+      const todays = (state.sessions || []).filter(function (s) {
+        return s.date === today && s.day === day && s.exercises && s.exercises[exercise.id] && s.exercises[exercise.id].sets && s.exercises[exercise.id].sets.some(setHasReps);
+      }).pop();
+      if (!todays) return;
+      const saved = todays.exercises[exercise.id].sets.map(function (row) {
+        return { weight: String(row.weight || ""), reps: String(row.reps || "") };
+      });
+      const need = Math.max(saved.length, maxSets(exercise));
+      while (saved.length < need) saved.push({ weight: heaviestWeight(saved), reps: "" });
+      state.logs[day][exercise.id] = saved;
+      if (!state.logDates[day]) state.logDates[day] = {};
+      state.logDates[day][exercise.id] = today;
+    }
+
+    function ensureBrowseLog(exercise, dayHint) {
+      const ex = ensureLibraryExercise(exercise.id) || exercise;
+      const day = browseLogDayFor(ex, dayHint);
+      if (!state.logs[day]) state.logs[day] = emptyDayLog(day);
+      if (!Array.isArray(state.logs[day][ex.id])) state.logs[day][ex.id] = emptyExerciseLog(ex);
+      if (!state.logDates[day]) state.logDates[day] = {};
+      restoreTodayBrowseLog(day, ex);
+      browseLogDay = day;
+      browseExerciseId = ex.id;
+      prepareExerciseForToday(day, ex.id);
+      return displayExercise(ex);
+    }
+
     function renderBrowseExerciseCard(exercise) {
       const last = browseLastPerformanceInfo(exercise);
       const hint = browseNextSessionHint(exercise, last.rows || []);
       const shown = Number(exercise.setsFull) || visibleSets(exercise) || 3;
-      const parts = ['<div class="exercise-row browse-ex-row"><div class="exercise-card">'];
+      const parts = ['<div class="exercise-row browse-ex-row browse-ex-log"><div class="exercise-card">'];
       parts.push('<div class="ex-card-top"><span class="ex-badge-spacer"></span><div class="ex-card-actions">' + previewButton(exercise) + "</div></div>");
-      parts.push('<div class="exercise-btn">');
       parts.push('<div class="ex-card-body"><div class="ex-card-copy">');
       parts.push("<h2>" + escapeHtml(exercise.name) + "</h2>");
-      parts.push('<p class="scheme">' + shown + " sets × " + exercise.minReps + "–" + exercise.maxReps + " reps</p>");
       if (last.empty) parts.push('<p class="ex-last-empty">No previous session</p>');
       else parts.push('<div class="ex-last"><span class="ex-last-chip">' + escapeHtml(last.load) + '</span><span class="ex-last-date">' + escapeHtml(last.date) + "</span></div>");
       if (hint) parts.push('<p class="ex-hint next-session">' + escapeHtml(hint) + "</p>");
       parts.push("</div>");
       parts.push(muscleFigureHtml(exercise));
-      parts.push("</div></div></div></div>");
+      parts.push("</div>");
+      if (browseLogDay && state.logs[browseLogDay] && state.logs[browseLogDay][exercise.id]) {
+        parts.push(renderLoggingMenu(exercise, browseLogDay, { fromBrowse: true }));
+      }
+      parts.push("</div></div>");
       return parts.join("");
     }
 
-    function openBrowseExercise(id) {
-      const ex = resolveBrowseExercise(id);
-      if (!ex) return;
-      browseExerciseId = ex.id;
+    function refreshBrowseExerciseCard() {
+      if (!browseExerciseId) return;
+      const raw = resolveBrowseExercise(browseExerciseId);
+      if (!raw) return;
+      const shown = ensureBrowseLog(raw, browseLogDay);
       const overlay = document.getElementById("browseExOverlay");
       const title = document.getElementById("browseExTitle");
       const body = document.getElementById("browseExBody");
-      if (title) title.textContent = ex.name;
-      if (body) body.innerHTML = renderBrowseExerciseCard(ex);
+      if (title) title.textContent = shown.name;
+      const typing = weightTyping ? loggingWeightInput() : null;
+      const hintEl = typing && typing.closest(".weight-row") ? typing.closest(".weight-row").querySelector("#weightHint") : (body && body.querySelector("#weightHint"));
+      const keep = typing && document.activeElement === typing && typing.getAttribute("data-ex") === shown.id && typing.getAttribute("data-edit") === String(editingSetIndex)
+        ? { value: typing.value, start: typing.selectionStart, end: typing.selectionEnd, invalid: typing.getAttribute("aria-invalid"), hint: hintEl ? hintEl.textContent : "", hintClass: hintEl ? hintEl.className : "weight-hint" } : null;
+      if (body) body.innerHTML = renderBrowseExerciseCard(shown);
+      const weightInput = body ? body.querySelector("#exerciseWeight") : null;
+      if (weightInput) weightInput.setAttribute("data-edit", String(editingSetIndex));
+      if (keep && weightInput) {
+        weightInput.value = keep.value;
+        weightInput.setAttribute("aria-invalid", keep.invalid || "false");
+        const hint = body.querySelector("#weightHint");
+        if (hint) { hint.textContent = keep.hint; hint.className = keep.hintClass; }
+        restoringWeightFocus = true;
+        try { weightInput.focus({ preventScroll: true }); } catch (error) { weightInput.focus(); }
+        restoringWeightFocus = false;
+        weightTyping = true;
+        try { weightInput.setSelectionRange(keep.start, keep.end); } catch (error) {}
+      }
       if (overlay) overlay.hidden = false;
     }
 
+    function openBrowseExercise(id, dayHint) {
+      const ex = resolveBrowseExercise(id);
+      if (!ex) return;
+      weightDraft = null;
+      customRepsOpen = false;
+      schemeEditOpen = false;
+      schemeDraft = null;
+      cancelLongPress();
+      const shown = ensureBrowseLog(ex, dayHint);
+      selectedReps = "";
+      editingSetIndex = null;
+      currentSetIndex = firstOpenSetIndex(shown);
+      refreshBrowseExerciseCard();
+    }
+
     function closeBrowseExercise() {
+      const wasOpen = !!(browseExerciseId || browseLogDay);
       browseExerciseId = null;
+      browseLogDay = null;
+      if (wasOpen) {
+        selectedReps = "";
+        editingSetIndex = null;
+        currentSetIndex = 0;
+        customRepsOpen = false;
+        schemeEditOpen = false;
+        schemeDraft = null;
+      }
       const overlay = document.getElementById("browseExOverlay");
       if (overlay) overlay.hidden = true;
       const body = document.getElementById("browseExBody");
@@ -7135,7 +7293,7 @@
         } else if (exercisesBrowseEditing) {
           note.textContent = "Editing changes your actual program. Tap an exercise to open its card. Use the buttons to swap, add, remove, or change sets and reps.";
         } else {
-          note.textContent = "Every split and workout, with sets and reps. Tap an exercise to open its card. Turn on Edit to change your program.";
+          note.textContent = "Every split and workout, with sets and reps. Tap an exercise to open its card and log or edit sets.";
         }
       }
       document.querySelectorAll("#exercisesBrowseTabs [data-browse-tab]").forEach(function (btn) {
@@ -7145,13 +7303,6 @@
       if (searchWrap) searchWrap.hidden = tab !== "library";
       const search = document.getElementById("exercisesLibrarySearch");
       if (search && search.value !== exercisesLibraryQuery) search.value = exercisesLibraryQuery;
-      const editBar = document.getElementById("exercisesBrowseEditBar");
-      if (editBar) editBar.hidden = tab !== "splits";
-      const editBtn = document.getElementById("exercisesBrowseEdit");
-      if (editBtn) {
-        editBtn.setAttribute("aria-pressed", exercisesBrowseEditing ? "true" : "false");
-        editBtn.textContent = exercisesBrowseEditing ? "Done" : "Edit";
-      }
       if (view !== "exercisesBrowse") closeBrowseExercise();
       body.innerHTML = tab === "library" ? renderExercisesBrowseLibrary() : renderExercisesBrowseSplits();
     }
@@ -11763,7 +11914,8 @@
       if (!exercise || setIndex < 0) {
         return;
       }
-      const currentRows = state.logs[state.currentDay][exercise.id] || [];
+      const holdDay = activeLogDay();
+      const currentRows = (state.logs[holdDay] && state.logs[holdDay][exercise.id]) || [];
       if (lastLoggedSetIndex(currentRows) !== setIndex) {
         cancelLongPress();
         return;
@@ -11773,7 +11925,7 @@
       clearLongPressTimers();
       longPressStartedAt = 0;
       const button = holdingSetButton;
-      const rows = state.logs[state.currentDay][exercise.id] || [];
+      const rows = (state.logs[holdDay] && state.logs[holdDay][exercise.id]) || [];
       if (button && setHasReps(rows[setIndex])) {
         let highestOther = 0;
         for (let i = 0; i < rows.length && i < MAX_LOG_SETS; i += 1) {
@@ -12310,19 +12462,6 @@
         if (body) body.innerHTML = renderExercisesBrowseLibrary();
       }
     });
-    document.getElementById("exercisesBrowseEdit").addEventListener("click", function () {
-      exercisesBrowseEditing = !exercisesBrowseEditing;
-      if (!exercisesBrowseEditing) {
-        browseAddDay = null;
-        browseAddQuery = "";
-        browseAddError = "";
-        browseRemoveConfirm = null;
-        browseResetConfirm = null;
-        browseSchemeEdit = null;
-        browseSchemeDraft = null;
-      }
-      if (view === "exercisesBrowse") renderExercisesBrowse();
-    });
     document.getElementById("exercisesBrowseBody").addEventListener("click", function (event) {
       const addPick = event.target.closest("[data-browse-add-pick]");
       if (addPick) { addLibraryExerciseToDay(addPick.getAttribute("data-day"), addPick.getAttribute("data-browse-add-pick")); return; }
@@ -12418,7 +12557,7 @@
       const resetSplit = event.target.closest("[data-browse-reset-split]");
       if (resetSplit) { browseResetConfirm = { kind: "split", id: resetSplit.getAttribute("data-browse-reset-split") }; renderExercisesBrowse(); return; }
       const row = event.target.closest("[data-browse-ex]");
-      if (row) { openBrowseExercise(row.getAttribute("data-browse-ex")); }
+      if (row) { openBrowseExercise(row.getAttribute("data-browse-ex"), row.getAttribute("data-browse-day")); }
     });
     document.getElementById("exercisesBrowseBody").addEventListener("input", function (event) {
       const box = event.target.closest("[data-browse-add-query]");
@@ -12587,22 +12726,22 @@
     document.getElementById("slayerSoundBtn").addEventListener("click", toggleSlayerSound);
     document.getElementById("slayerVolume").addEventListener("input", function () { setBreathVolume(this.value, true); });
     document.getElementById("slayerVolume").addEventListener("change", function () { setBreathVolume(this.value, false); });
-    document.getElementById("exercises").addEventListener("touchstart", function (event) {
+    function onLoggingTouchStart(event) {
       const setDot = event.target.closest("[data-action='select-set']");
       if (!setDot) {
         return;
       }
-      const exercise = findExercise(state.currentDay, activeExerciseId);
+      const exercise = findExercise(activeLogDay(), activeLogId());
       const setIndex = Number(setDot.getAttribute("data-set"));
       if (!exercise || isNaN(setIndex)) {
         return;
       }
-      const rows = state.logs[state.currentDay][exercise.id] || [];
+      const rows = (state.logs[activeLogDay()] && state.logs[activeLogDay()][exercise.id]) || [];
       if (lastLoggedSetIndex(rows) === setIndex) {
         event.preventDefault();
       }
-    }, { passive: false });
-    document.getElementById("exercises").addEventListener("pointerdown", function (event) {
+    }
+    function onLoggingPointerDown(event) {
       const setDot = event.target.closest("[data-action='select-set']");
       if (!setDot) {
         return;
@@ -12610,7 +12749,7 @@
       if (event.pointerType === "mouse" && event.button !== 0) {
         return;
       }
-      const exercise = findExercise(state.currentDay, activeExerciseId);
+      const exercise = findExercise(activeLogDay(), activeLogId());
       const setIndex = Number(setDot.getAttribute("data-set"));
       if (!exercise || isNaN(setIndex)) {
         return;
@@ -12623,7 +12762,7 @@
       gestureStartAt = Date.now();
       gestureStartX = event.clientX;
       gestureStartY = event.clientY;
-      const rows = state.logs[state.currentDay][exercise.id] || [];
+      const rows = (state.logs[activeLogDay()] && state.logs[activeLogDay()][exercise.id]) || [];
       if (lastLoggedSetIndex(rows) !== setIndex) {
         return;
       }
@@ -12640,7 +12779,7 @@
       pendingHoldSetIndex = setIndex;
       setDot.classList.add("holding");
       startLongPressWatch();
-    });
+    }
     document.addEventListener("pointermove", function (event) {
       if (gestureExercise && !longPressStartedAt) {
         const gx = event.clientX - gestureStartX;
@@ -12697,12 +12836,12 @@
       gestureExercise = null;
       gestureSetIndex = -1;
     });
-    document.getElementById("exercises").addEventListener("contextmenu", function (event) {
+    function onLoggingContextMenu(event) {
       if (event.target.closest("[data-action='select-set']")) {
         event.preventDefault();
       }
-    });
-    document.getElementById("exercises").addEventListener("click", function (event) {
+    }
+    function onLoggingClick(event) {
       const resetAction = event.target.closest("[data-action='reset-day'],[data-action='reset-day-cancel'],[data-action='reset-day-confirm']");
       if (resetAction) {
         const action = resetAction.getAttribute("data-action");
@@ -12733,7 +12872,7 @@
           suppressSetClick = false;
           return;
         }
-        const exercise = findExercise(state.currentDay, activeExerciseId);
+        const exercise = findExercise(activeLogDay(), activeLogId());
         const setIndex = Number(setDot.getAttribute("data-set"));
         if (!exercise || isNaN(setIndex)) {
           return;
@@ -12744,7 +12883,7 @@
       const schemeBtn = event.target.closest("[data-action^='scheme-']");
       if (schemeBtn) {
         const action = schemeBtn.getAttribute("data-action");
-        const exercise = findExercise(state.currentDay, activeExerciseId);
+        const exercise = findExercise(activeLogDay(), activeLogId());
         if (!exercise) return;
         const shownEx = displayExercise(exercise);
         if (action === "scheme-edit") {
@@ -12776,10 +12915,10 @@
       if (event.target.closest("[data-action='rep-custom-open']")) {
         customRepsOpen = true;
         render();
-        const input = document.querySelector("[data-rep-custom]");
+        const input = (loggingRoot() || document).querySelector("[data-rep-custom]");
         if (input) { input.focus(); input.select(); }
         // Keep the custom-reps row clear of the rest bar.
-        const customRow = document.querySelector(".rep-custom-row");
+        const customRow = (loggingRoot() || document).querySelector(".rep-custom-row");
         const restBar = document.getElementById("restTimer");
         if (customRow && restBar && !restBar.hidden) {
           const overlap = customRow.getBoundingClientRect().bottom - restBar.getBoundingClientRect().top;
@@ -12797,7 +12936,7 @@
         return;
       }
       if (repBtn.hasAttribute("data-custom-log")) {
-        const input = document.querySelector("[data-rep-custom]");
+        const input = (loggingRoot() || document).querySelector("[data-rep-custom]");
         const typed = input ? Math.round(Number(input.value)) : NaN;
         if (!(typed >= 1 && typed <= 200)) {
           if (input) { input.focus(); input.select(); }
@@ -12807,16 +12946,17 @@
         customRepsOpen = false;
       }
       const reps = repBtn.getAttribute("data-reps");
-      const exercise = findExercise(state.currentDay, activeExerciseId);
+      const exercise = findExercise(activeLogDay(), activeLogId());
       if (!exercise || !reps) {
         return;
       }
       const exerciseId = exercise.id;
-      prepareExerciseForToday(state.currentDay, exerciseId);
-      const rows = state.logs[state.currentDay][exerciseId];
+      const logDay = activeLogDay();
+      prepareExerciseForToday(logDay, exerciseId);
+      const rows = state.logs[logDay][exerciseId];
       const correctingLoggedSet = editingSetIndex !== null && setHasReps(rows[editingSetIndex]);
       const wasComplete = exerciseSetsComplete(displayExercise(exercise), rows);
-      const dayWasComplete = dayLogsComplete(state.currentDay);
+      const dayWasComplete = dayLogsComplete(logDay);
       const shown = visibleLogSets(rows, prescribedSets(exercise));
       let target = editingSetIndex;
       if (target === null) {
@@ -12830,13 +12970,13 @@
         }
       }
       ensureSetRow(rows, target);
-      const nextWeight = currentWeight(rows, state.currentDay, exerciseId);
+      const nextWeight = currentWeight(rows, logDay, exerciseId);
       rows[target].reps = reps;
-      if (!rows[target].weight || (editingSetIndex === null && weightDraft && weightDraft.day === state.currentDay && weightDraft.id === exerciseId)) {
+      if (!rows[target].weight || (editingSetIndex === null && weightDraft && weightDraft.day === logDay && weightDraft.id === exerciseId)) {
         rows[target].weight = nextWeight;
       }
       markDayUpdated();
-      upsertExerciseSession(state.currentDay, exercise.id);
+      upsertExerciseSession(logDay, exercise.id);
       saveState();
       selectedReps = reps;
       editingSetIndex = null;
@@ -12848,8 +12988,8 @@
         if (nowComplete) skipRestTimer();
         else startRestTimer();
       }
-      if (!wasComplete && nowComplete && !dayWasComplete && dayLogsComplete(state.currentDay)) showDayComplete(state.currentDay);
-    });
+      if (!wasComplete && nowComplete && !dayWasComplete && dayLogsComplete(activeLogDay())) showDayComplete(activeLogDay());
+    }
     document.getElementById("dayCompleteDone").addEventListener("click", () => {
       document.getElementById("dayComplete").hidden = true;
       goHome();
@@ -12858,46 +12998,49 @@
       document.getElementById("dayComplete").hidden = true;
       goBreathing({ mode: "box" });
     });
-    document.getElementById("exercises").addEventListener("input", function (event) {
+    function onLoggingInput(event) {
       const input = event.target;
       if (!input || !input.getAttribute("data-field")) {
         return;
       }
       const exerciseId = input.getAttribute("data-ex");
       const field = input.getAttribute("data-field");
-      if (!state.logs[state.currentDay][exerciseId]) {
+      const logDay = activeLogDay();
+      if (!state.logs[logDay] || !state.logs[logDay][exerciseId]) {
         return;
       }
       if (field === "weight") {
         const valid = isValidWeightInput(input.value);
         input.setAttribute("aria-invalid", String(!valid));
-        const hint = document.getElementById("weightHint");
+        const hint = (loggingRoot() || document).querySelector("#weightHint");
         hint.textContent = valid ? "" : "Use numbers with up to 2 decimals, like 22,5 or 22.5. Not saved yet.";
         hint.className = "weight-hint" + (valid ? "" : " error");
         if (!valid) return; // Keep the last valid saved weight, never persist invalid input.
-        prepareExerciseForToday(state.currentDay, exerciseId);
-        applyExerciseWeight(state.currentDay, exerciseId, parseDisplayWeight(input.value), editingSetIndex);
-        const exercise = findExercise(state.currentDay, exerciseId);
-        document.getElementById("nextSession").textContent = nextSessionSuggestion(exercise, state.logs[state.currentDay][exerciseId]);
+        prepareExerciseForToday(logDay, exerciseId);
+        applyExerciseWeight(logDay, exerciseId, parseDisplayWeight(input.value), editingSetIndex);
+        const exercise = findExercise(logDay, exerciseId);
+        const nextEl = (loggingRoot() || document).querySelector("#nextSession");
+        if (nextEl && exercise) nextEl.textContent = isBrowseLogging() ? browseNextSessionHint(exercise, state.logs[logDay][exerciseId]) : nextSessionSuggestion(exercise, state.logs[logDay][exerciseId]);
       } else {
         const setIndex = Number(input.getAttribute("data-set"));
-        if (!state.logs[state.currentDay][exerciseId][setIndex]) {
-          state.logs[state.currentDay][exerciseId][setIndex] = emptySetLog();
+        if (!state.logs[logDay][exerciseId][setIndex]) {
+          state.logs[logDay][exerciseId][setIndex] = emptySetLog();
         }
-        state.logs[state.currentDay][exerciseId][setIndex][field] = input.value;
+        state.logs[logDay][exerciseId][setIndex][field] = input.value;
       }
       if (!state.updatedAt) {
         state.updatedAt = emptyUpdatedAt();
       }
-      state.updatedAt[state.currentDay] = new Date().toISOString();
-      upsertExerciseSession(state.currentDay, exerciseId);
+      state.updatedAt[logDay] = new Date().toISOString();
+      upsertExerciseSession(logDay, exerciseId);
       saveState();
       renderWeeklyView();
-      const history = document.querySelector(".session-history");
-      if (history) history.outerHTML = renderSessionHistory(findExercise(state.currentDay, exerciseId), state.currentDay);
-    });
+      const histRoot = loggingRoot();
+      const history = histRoot && histRoot.querySelector(".session-history");
+      if (history) history.outerHTML = renderSessionHistory(findExercise(activeLogDay(), exerciseId), activeLogDay());
+    }
     // Weight field (v154): tapping it selects the number so typing replaces it; an unreadable entry is put back on leaving.
-    document.getElementById("exercises").addEventListener("focusin", function (event) {
+    function onLoggingFocusIn(event) {
       const input = event.target;
       if (!input || input.id !== "exerciseWeight") return;
       weightTyping = true;
@@ -12907,22 +13050,22 @@
           try { input.setSelectionRange(0, input.value.length); } catch (error) {}
         }
       }, 0);
-    });
-    document.getElementById("exercises").addEventListener("focusout", function (event) {
+    }
+    function onLoggingFocusOut(event) {
       const input = event.target;
       if (!input || input.id !== "exerciseWeight" || restoringWeightFocus) return;
       weightTyping = false;
       if (!input.isConnected || input.getAttribute("aria-invalid") !== "true") return;
-      const exercise = findExercise(state.currentDay, activeExerciseId);
-      const rows = exercise && state.logs[state.currentDay][exercise.id];
+      const exercise = findExercise(activeLogDay(), activeLogId());
+      const rows = exercise && state.logs[activeLogDay()] && state.logs[activeLogDay()][exercise.id];
       if (!rows) return;
       const editingRow = editingSetIndex !== null && rows[editingSetIndex] && setHasReps(rows[editingSetIndex]) ? rows[editingSetIndex] : null;
-      const kept = editingRow ? String(editingRow.weight || "") : currentWeight(rows, state.currentDay, exercise.id);
+      const kept = editingRow ? String(editingRow.weight || "") : currentWeight(rows, activeLogDay(), exercise.id);
       input.value = kept ? formatWeight(kept) : "";
       input.setAttribute("aria-invalid", "false");
-      const hint = document.getElementById("weightHint");
+      const hint = input.closest(".weight-row") ? input.closest(".weight-row").querySelector("#weightHint") : document.getElementById("weightHint");
       if (hint) { hint.textContent = "Couldn't read that weight, so " + (kept ? formatWeightWithUnit(kept) : "the old weight") + " was kept."; hint.className = "weight-hint error"; }
-    });
+    }
     document.addEventListener("pointerdown", function (event) {
       if (!(event.target && event.target.id === "exerciseWeight")) weightTyping = false;
     }, true);
@@ -13047,13 +13190,28 @@
     });
     document.getElementById("closeSettingsBtn").addEventListener("click", closeSettings);
     document.getElementById("settingsBackdrop").addEventListener("click", closeSettings);
-    document.getElementById("exercises").addEventListener("keydown", function (event) {
+    function onLoggingKeyDown(event) {
       if (event.key === "Enter" && event.target.matches && event.target.matches("[data-rep-custom]")) {
         event.preventDefault();
-        const log = document.querySelector("[data-custom-log]");
+        const root = loggingRoot() || document;
+        const log = root.querySelector("[data-custom-log]");
         if (log) log.click();
       }
-    });
+    }
+    function bindLoggingEvents(root) {
+      if (!root || root.getAttribute("data-log-bound") === "1") return;
+      root.setAttribute("data-log-bound", "1");
+      root.addEventListener("touchstart", onLoggingTouchStart, { passive: false });
+      root.addEventListener("pointerdown", onLoggingPointerDown);
+      root.addEventListener("contextmenu", onLoggingContextMenu);
+      root.addEventListener("click", onLoggingClick);
+      root.addEventListener("input", onLoggingInput);
+      root.addEventListener("focusin", onLoggingFocusIn);
+      root.addEventListener("focusout", onLoggingFocusOut);
+      root.addEventListener("keydown", onLoggingKeyDown);
+    }
+    bindLoggingEvents(document.getElementById("exercises"));
+    bindLoggingEvents(document.getElementById("browseExBody"));
     document.addEventListener("keydown", function (event) {
       if (event.key === "Escape") {
         closeBreathSettings();
