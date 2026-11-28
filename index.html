@@ -9608,6 +9608,7 @@
         if (kind === "early" && !early) return false;
         if (kind === "late" && !late) return false;
         if (kind === "midnight" && !midnight) return false;
+        if (kind === "dawn" && hour >= 6) return false;
         date = session.date;
         return true;
       });
@@ -9813,6 +9814,272 @@
       return { best: count, date: date };
     }
 
+
+    // v277: more bro-badge helpers. Older helpers and badges stay as they are.
+    function sessionWorkingSets(session) {
+      let n = 0;
+      Object.keys((session && session.exercises) || {}).forEach(function (exId) {
+        n += loggedSets(session.exercises[exId]).length;
+      });
+      return n;
+    }
+
+    function sessionDurationMs(session) {
+      const start = Date.parse(normalizeStartedAt(session && session.startedAt) || "");
+      const end = Date.parse((session && session.updatedAt) || "");
+      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return 0;
+      return end - start;
+    }
+
+    function liftProgressFitting(ids, nameRe, targetKg) {
+      let best = 0, date = "", name = "";
+      const sessions = (state.sessions || []).slice().sort(function (a, b) {
+        return String(a.date).localeCompare(String(b.date));
+      });
+      sessions.forEach(function (session) {
+        Object.keys(session.exercises || {}).forEach(function (exId) {
+          const entry = session.exercises[exId];
+          if (!achievementEntryFits(exId, entry, session, ids, nameRe)) return;
+          (entry.sets || []).forEach(function (row) {
+            if (!setHasReps(row)) return;
+            const kg = typedSetKg(row);
+            if (kg > best) {
+              best = kg;
+              name = achievementEntryName(exId, entry, session);
+            }
+          });
+        });
+        if (!date && targetKg > 0 && best + 1e-6 >= targetKg) date = session.date;
+      });
+      return { best: best, date: date, name: name };
+    }
+
+    function totalWorkingSetsProgress(target) {
+      let count = 0, date = "";
+      const sessions = (state.sessions || []).slice().sort(function (a, b) {
+        return String(a.date).localeCompare(String(b.date));
+      });
+      sessions.forEach(function (session) {
+        count += sessionWorkingSets(session);
+        if (!date && target > 0 && count >= target) date = session.date;
+      });
+      return { best: count, date: date };
+    }
+
+    function curlVsLegProgress() {
+      let curls = 0, legs = 0, date = "";
+      const sessions = (state.sessions || []).slice().sort(function (a, b) {
+        return String(a.date).localeCompare(String(b.date));
+      });
+      const curlRe = /\bcurls?\b|preacher/i;
+      const legRe = /\bsquats?\b|lunge|leg press|hack squat|leg curl|leg extension|hip thrust|glute|\brdl\b|romanian|stiff-leg/i;
+      sessions.forEach(function (session) {
+        Object.keys(session.exercises || {}).forEach(function (exId) {
+          const entry = session.exercises[exId];
+          const n = loggedSets(entry).length;
+          if (!n) return;
+          if (achievementEntryFits(exId, entry, session, ACHIEVEMENT_CURLS, curlRe)) curls += n;
+          const m = achievementMuscleOf(exId, entry, session);
+          if (m === "quads" || m === "hamstrings" || m === "glutes" || achievementEntryFits(exId, entry, session, ACHIEVEMENT_SQUATS_ALL, legRe)) legs += n;
+        });
+        if (!date && curls >= 30 && curls >= 3 * legs) date = session.date;
+      });
+      return { best: curls, legs: legs, date: date };
+    }
+
+    function skipLegsProgress() {
+      let upper = 0, legs = 0, date = "";
+      const sessions = (state.sessions || []).slice().sort(function (a, b) {
+        return String(a.date).localeCompare(String(b.date));
+      });
+      sessions.forEach(function (session) {
+        if (!sessionHasSets(session)) return;
+        if (sessionHasLegWork(session)) legs += 1;
+        else upper += 1;
+        if (!date && upper >= 15 && upper >= 3 * legs) date = session.date;
+      });
+      return { best: upper, legs: legs, date: date };
+    }
+
+    function sessionHasCalfWork(session) {
+      if (!sessionHasSets(session)) return false;
+      return Object.keys(session.exercises || {}).some(function (exId) {
+        const entry = session.exercises[exId];
+        if (!loggedSets(entry).length) return false;
+        return achievementEntryFits(exId, entry, session, ACHIEVEMENT_CALVES, /calv/i) || achievementMuscleOf(exId, entry, session) === "calves";
+      });
+    }
+
+    function longSessionProgress(minMs, minSets) {
+      let date = "", best = 0;
+      const sessions = (state.sessions || []).slice().sort(function (a, b) {
+        return String(a.date).localeCompare(String(b.date));
+      });
+      sessions.forEach(function (session) {
+        if (sessionWorkingSets(session) < minSets) return;
+        const ms = sessionDurationMs(session);
+        if (ms > best) best = ms;
+        if (!date && ms >= minMs) date = session.date;
+      });
+      return { best: best, date: date };
+    }
+
+    function shortSessionProgress(maxMs, minSets) {
+      let date = "", best = 0;
+      const sessions = (state.sessions || []).slice().sort(function (a, b) {
+        return String(a.date).localeCompare(String(b.date));
+      });
+      sessions.forEach(function (session) {
+        const sets = sessionWorkingSets(session);
+        const ms = sessionDurationMs(session);
+        if (sets < minSets || ms <= 0 || ms > maxMs) return;
+        if (sets > best) best = sets;
+        if (!date) date = session.date;
+      });
+      return { best: best, date: date };
+    }
+
+    function achievementEquipmentOf(exId, entry, session) {
+      const variant = entryVariant(entry, exId);
+      const ex = (session ? findExercise(session.day, exId) : null) || EXERCISES[variant] || EXERCISES[exId] || CUSTOM_EXERCISES[exId] || ADDED_EXERCISES[variant] || ADDED_EXERCISES[exId];
+      if (ex && ex.bodyweight) return "bodyweight";
+      if (ex && ex.equipment) return ex.equipment;
+      const base = BASE_EQUIPMENT[variant] || BASE_EQUIPMENT[exId] || "";
+      if (base && base !== "bodyweight") return base;
+      if (base) return base;
+      const name = String(achievementEntryName(exId, entry, session) || "").toLowerCase();
+      if (/dumbbell/.test(name)) return "dumbbells";
+      if (/barbell/.test(name)) return "barbell";
+      if (/machine|cable/.test(name)) return "machine";
+      return "";
+    }
+
+    function dumbbellOnlyProgress(minSets) {
+      let date = "", best = 0;
+      const sessions = (state.sessions || []).slice().sort(function (a, b) {
+        return String(a.date).localeCompare(String(b.date));
+      });
+      sessions.forEach(function (session) {
+        const ids = Object.keys(session.exercises || {}).filter(function (exId) { return loggedSets(session.exercises[exId]).length; });
+        if (!ids.length) return;
+        const sets = sessionWorkingSets(session);
+        if (sets < minSets) return;
+        const allDb = ids.every(function (exId) {
+          return achievementEquipmentOf(exId, session.exercises[exId], session) === "dumbbells";
+        });
+        if (!allDb) return;
+        if (sets > best) best = sets;
+        if (!date) date = session.date;
+      });
+      return { best: best, date: date };
+    }
+
+    function twoADayProgress() {
+      const counts = {};
+      const firstHit = {};
+      const sessions = (state.sessions || []).slice().sort(function (a, b) {
+        return String(a.date).localeCompare(String(b.date));
+      });
+      let date = "";
+      sessions.forEach(function (session) {
+        if (!sessionHasSets(session)) return;
+        counts[session.date] = (counts[session.date] || 0) + 1;
+        if (counts[session.date] >= 2 && !firstHit[session.date]) firstHit[session.date] = true;
+        if (!date && counts[session.date] >= 2) date = session.date;
+      });
+      return { best: date ? 1 : 0, date: date };
+    }
+
+    function highRepProgress(minReps) {
+      let date = "", name = "", best = 0;
+      const sessions = (state.sessions || []).slice().sort(function (a, b) {
+        return String(a.date).localeCompare(String(b.date));
+      });
+      sessions.forEach(function (session) {
+        Object.keys(session.exercises || {}).forEach(function (exId) {
+          const entry = session.exercises[exId];
+          (entry.sets || []).forEach(function (row) {
+            if (!setHasReps(row)) return;
+            const reps = Number(row.reps) || 0;
+            if (reps > best) {
+              best = reps;
+              name = achievementEntryName(exId, entry, session);
+            }
+            if (!date && reps >= minReps) date = session.date;
+          });
+        });
+      });
+      return { best: best, date: date, name: name };
+    }
+
+    function loyalWeightProgress(minSessions, minKg) {
+      const map = {};
+      let date = "", name = "", best = 0;
+      const sessions = (state.sessions || []).slice().sort(function (a, b) {
+        return String(a.date).localeCompare(String(b.date));
+      });
+      sessions.forEach(function (session) {
+        Object.keys(session.exercises || {}).forEach(function (exId) {
+          const entry = session.exercises[exId];
+          if (!loggedSets(entry).length) return;
+          const heavy = heaviestTypedOf(entry);
+          if (!(heavy >= minKg)) return;
+          const key = (entryVariant(entry, exId) || exId) + ":" + String(Math.round(heavy * 1000) / 1000);
+          if (!map[key]) map[key] = { count: 0, name: achievementEntryName(exId, entry, session) };
+          map[key].count += 1;
+          if (map[key].count > best) {
+            best = map[key].count;
+            name = map[key].name;
+          }
+          if (!date && map[key].count >= minSessions) date = session.date;
+        });
+      });
+      return { best: best, date: date, name: name };
+    }
+
+    function neckBothProgress() {
+      let date = "";
+      const sessions = (state.sessions || []).slice().sort(function (a, b) {
+        return String(a.date).localeCompare(String(b.date));
+      });
+      sessions.some(function (session) {
+        let flex = false, ext = false;
+        Object.keys(session.exercises || {}).forEach(function (exId) {
+          const entry = session.exercises[exId];
+          if (!loggedSets(entry).length) return;
+          const name = String(achievementEntryName(exId, entry, session) || "");
+          const ids = [exId, entryVariant(entry, exId)];
+          if (ids.indexOf("neckFlex") >= 0 || /neck flex|neck flexion/i.test(name)) flex = true;
+          if (ids.indexOf("neckExt") >= 0 || /neck ext|neck extension/i.test(name)) ext = true;
+        });
+        if (flex && ext) { date = session.date; return true; }
+        return false;
+      });
+      return { best: date ? 1 : 0, date: date };
+    }
+
+    function tourDePumpProgress() {
+      let date = "";
+      const sessions = (state.sessions || []).slice().sort(function (a, b) {
+        return String(a.date).localeCompare(String(b.date));
+      });
+      sessions.some(function (session) {
+        let chest = false, back = false, legs = false;
+        Object.keys(session.exercises || {}).forEach(function (exId) {
+          const entry = session.exercises[exId];
+          if (!loggedSets(entry).length) return;
+          const m = achievementMuscleOf(exId, entry, session);
+          const name = String(achievementEntryName(exId, entry, session) || "");
+          if (m === "chest" || /bench press|chest press|push-?up|chest fly|pec deck/i.test(name)) chest = true;
+          if (m === "lats" || m === "upperBack" || /row|pulldown|pull-?up|chin-?up|deadlift/i.test(name)) back = true;
+          if (m === "quads" || m === "hamstrings" || m === "glutes" || /\bsquat|lunge|leg press|hip thrust|rdl|romanian/i.test(name)) legs = true;
+        });
+        if (chest && back && legs) { date = session.date; return true; }
+        return false;
+      });
+      return { best: date ? 1 : 0, date: date };
+    }
+
     function evaluateAchievements() {
       const badges = [];
       badges.push(makeLiftBadge("starter-squat", "starter", "Squat body weight", "A working set at or above your body weight on a squat.", ACHIEVEMENT_SQUATS, 1));
@@ -9945,10 +10212,55 @@
       const oneMore = oneSessionSetCountProgress(6);
       badges.push(makeCountBadge("bro-one-more", "bro", "One More, Bro", "Log six or more working sets of the same lift in one session.", oneMore.best, 6, oneMore.date, "count", { liftName: oneMore.name, progressText: oneMore.best + " / 6 sets in one session" }));
 
+
+      // v277: another batch of bro badges. Everything above is unchanged.
+      const curlsVs = curlVsLegProgress();
+      badges.push(makeCountBadge("bro-curls-vs-legs", "bro", "Curls for the Girls", "Log at least 30 curl sets, and at least three times as many curl sets as leg sets. Custom days count.", curlsVs.best, 30, curlsVs.date, "count", { progressText: curlsVs.best + " curl sets vs " + curlsVs.legs + " leg sets" }));
+      const skipped = skipLegsProgress();
+      badges.push(makeCountBadge("bro-skip-legs", "bro", "I’ll Do Legs Tomorrow", "Log 15 sessions without leg work, and at least three times as many of those as sessions with legs.", skipped.best, 15, skipped.date, "count", { progressText: skipped.best + " upper vs " + skipped.legs + " legs" }));
+      const shrugKing = countSetsFitting(ACHIEVEMENT_SHRUGS, /shrugs?/i, 100);
+      badges.push(makeCountBadge("bro-shrug-king", "bro", "King of the Shrugs", "Log 100 shrug sets in total.", shrugKing.best, 100, shrugKing.date, "count", { progressText: shrugKing.best + " / 100 sets" }));
+      const calfBack = gapReturnProgress(21, sessionHasCalfWork);
+      badges.push(makeCountBadge("bro-calf-comeback", "bro", "The Calves Remember", "Train calves again after 21 or more days without them. They’re still stubborn.", calfBack.best, 1, calfBack.date, "flag", { progressText: calfBack.date ? "Done" : "Not yet" }));
+      const century = totalWorkingSetsProgress(100);
+      badges.push(makeCountBadge("bro-sets-100", "bro", "Century of Sets", "Log 100 working sets in total, across any lifts.", century.best, 100, century.date, "count", { progressText: century.best + " / 100 sets" }));
+      const grand = totalWorkingSetsProgress(1000);
+      badges.push(makeCountBadge("bro-sets-1000", "bro", "A Grand in the Book", "Log 1,000 working sets in total. That’s a lot of boxes ticked.", grand.best, 1000, grand.date, "count", { progressText: grand.best + " / 1,000 sets" }));
+      const onePlateKg = displayAmountToKg(usesLb() ? 135 : 60);
+      const onePlate = heaviestAnyTypedProgress(onePlateKg);
+      badges.push(makeCountBadge("bro-one-plate", "bro", "One-Plate Welcome", "A working set at " + formatWeightWithUnit(onePlateKg) + " or heavier. Official first plate.", onePlate.best, onePlateKg, onePlate.date, "weight", { liftName: onePlate.name, progressText: formatWeightWithUnit(onePlate.best) + " / " + formatWeightWithUnit(onePlateKg) }));
+      const threePlateKg = displayAmountToKg(usesLb() ? 315 : 140);
+      const threePlate = heaviestAnyTypedProgress(threePlateKg);
+      badges.push(makeCountBadge("bro-three-plate", "bro", "Three-Plate Club", "A working set at " + formatWeightWithUnit(threePlateKg) + " or heavier. That’s three plates a side.", threePlate.best, threePlateKg, threePlate.date, "weight", { liftName: threePlate.name, progressText: formatWeightWithUnit(threePlate.best) + " / " + formatWeightWithUnit(threePlateKg) }));
+      const marathon = longSessionProgress(90 * 60 * 1000, 8);
+      badges.push(makeCountBadge("bro-marathon", "bro", "Marathon Pump", "A session of 90 minutes or longer, with at least eight working sets.", marathon.best >= 90 * 60 * 1000 ? 1 : 0, 1, marathon.date, "flag", { progressText: marathon.date ? "Done" : "Not yet" }));
+      const speed = shortSessionProgress(25 * 60 * 1000, 12);
+      badges.push(makeCountBadge("bro-speedrun", "bro", "Speedrun Gains", "Log 12 or more working sets in a session that lasts 25 minutes or less.", speed.best, 12, speed.date, "count", { progressText: speed.best + " / 12 sets in 25 minutes" }));
+      const preacher = countSetsFitting(["preacher", "ezPreacher", "machinePreacher"], /preacher/i, 40);
+      badges.push(makeCountBadge("bro-preacher", "bro", "Preacher’s Kid", "Log 40 preacher curl sets in total.", preacher.best, 40, preacher.date, "count", { progressText: preacher.best + " / 40 sets" }));
+      const neckBoth = neckBothProgress();
+      badges.push(makeCountBadge("bro-neck-both", "bro", "360 Neck", "Train neck flexion and neck extension in the same session. Both directions, no excuses.", neckBoth.best, 1, neckBoth.date, "flag", { progressText: neckBoth.date ? "Done" : "Not yet" }));
+      const dawn = startHourProgress("dawn");
+      badges.push(makeCountBadge("bro-dawn", "bro", "Dawn Patrol", "Start a workout before 06:00.", dawn.best, 1, dawn.date, "flag", { progressText: dawn.date ? "Done" : "Not yet" }));
+      const dbOnly = dumbbellOnlyProgress(8);
+      badges.push(makeCountBadge("bro-db-only", "bro", "Dumbbell Diplomat", "Finish a session of at least eight working sets where every lift is a dumbbell lift.", dbOnly.best, 8, dbOnly.date, "count", { progressText: dbOnly.best + " / 8 dumbbell sets in one session" }));
+      const twoDay = twoADayProgress();
+      badges.push(makeCountBadge("bro-two-a-day", "bro", "Two-a-Day Bro", "Log two separate workouts on the same calendar date.", twoDay.best, 1, twoDay.date, "flag", { progressText: twoDay.date ? "Done" : "Not yet" }));
+      const reps21 = highRepProgress(21);
+      badges.push(makeCountBadge("bro-reps-21", "bro", "The 21 Club", "Log a working set of 21 reps or more.", reps21.best, 21, reps21.date, "count", { liftName: reps21.name, progressText: reps21.best + " / 21 reps" }));
+      const loyal = loyalWeightProgress(5, 20);
+      badges.push(makeCountBadge("bro-loyal-weight", "bro", "Loyal to the Weight", "Log the same heaviest weight, 20 kg or more, on the same lift in five different sessions. They don’t have to be in a row.", loyal.best, 5, loyal.date, "count", { liftName: loyal.name, progressText: loyal.best + " / 5 sessions at the same weight" }));
+      const tour = tourDePumpProgress();
+      badges.push(makeCountBadge("bro-tour", "bro", "Tour de Pump", "Train chest, back and legs in a single session. The full circuit, one visit.", tour.best, 1, tour.date, "flag", { progressText: tour.date ? "Done" : "Not yet" }));
+
       const bodyKg = Number(normalizeBodyWeight(state.bodyWeight)) || 0;
       if (bodyKg) {
         const benchBro = liftProgress(ACHIEVEMENT_BENCHES, bodyKg);
         badges.push(makeCountBadge("bro-bench-bro", "bro", "Bench Bro", "A working set at or above your body weight on a bench press.", benchBro.best, bodyKg, benchBro.date, "weight", { liftName: benchBro.name, progressText: formatWeightWithUnit(benchBro.best) + " / " + formatWeightWithUnit(bodyKg) }));
+        const ohpBro = liftProgressFitting(ACHIEVEMENT_PRESSES, /overhead press|shoulder press|arnold|military press/i, bodyKg);
+        badges.push(makeCountBadge("bro-ohp-bw", "bro", "Press Your Body", "A working set at or above your body weight on an overhead press.", ohpBro.best, bodyKg, ohpBro.date, "weight", { liftName: ohpBro.name, progressText: formatWeightWithUnit(ohpBro.best) + " / " + formatWeightWithUnit(bodyKg) }));
+        const curlQ = liftProgressFitting(ACHIEVEMENT_CURLS, /curls?|preacher/i, bodyKg / 4);
+        badges.push(makeCountBadge("bro-curl-quarter", "bro", "Vanity Weights", "A working set at or above a quarter of your body weight on a curl.", curlQ.best, bodyKg / 4, curlQ.date, "weight", { liftName: curlQ.name, progressText: formatWeightWithUnit(curlQ.best) + " / " + formatWeightWithUnit(bodyKg / 4) }));
       }
       return badges;
     }
