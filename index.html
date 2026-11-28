@@ -1309,6 +1309,43 @@
       line-height: 1.35;
       color: var(--mute);
     }
+    #browseExOverlay .browse-ex-nav {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex: 1;
+      min-width: 0;
+    }
+    #browseExOverlay .browse-ex-pos {
+      margin: 0;
+      flex: 1;
+      min-width: 0;
+      text-align: center;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--mute);
+      letter-spacing: 0.01em;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    #browseExOverlay .browse-nav-btn {
+      flex: none;
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      color: var(--text);
+      font-size: 26px;
+      line-height: 1;
+      font-weight: 500;
+      touch-action: manipulation;
+    }
+    #browseExOverlay .browse-nav-btn:active { background: var(--card-2); }
+    #browseExOverlay .browse-nav-btn:disabled { opacity: 0.32; }
+    #browseExOverlay .browse-ex-track { overflow: hidden; }
+    #browseExOverlay #browseExBody { will-change: transform; }
+    #browseExOverlay .settings-panel { touch-action: pan-y; }
+    #browseExOverlay .settings-panel.is-swiping { touch-action: none; }
     .ach-screen .history-note { margin-top: 8px; }
     .ach-group { margin: 18px 0 8px; }
     .ach-group h2 { margin: 0 0 10px; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--mute); }
@@ -1843,9 +1880,16 @@
     <div class="settings-panel" role="dialog" aria-labelledby="browseExTitle">
       <div class="settings-head">
         <h2 id="browseExTitle">Exercise</h2>
+        <div class="browse-ex-nav" id="browseExNav">
+          <button type="button" class="browse-nav-btn" id="browseExPrev" aria-label="Previous exercise">‹</button>
+          <p class="browse-ex-pos" id="browseExPos" aria-live="polite"></p>
+          <button type="button" class="browse-nav-btn" id="browseExNext" aria-label="Next exercise">›</button>
+        </div>
         <button type="button" class="settings-close" id="browseExClose" aria-label="Close exercise">×</button>
       </div>
-      <div id="browseExBody"></div>
+      <div class="browse-ex-track" id="browseExTrack">
+        <div id="browseExBody"></div>
+      </div>
     </div>
   </div>
   <main id="summaryScreen"  class="wrap summary-screen" hidden>
@@ -3416,6 +3460,10 @@
 
     var browseExerciseId = null;
     var browseLogDay = null;
+    var browseQueue = [];
+    var browseQueueIndex = 0;
+    var browseSwipe = null;
+    var browseSlideGen = 0;
 
     function findExercise(dayKey, exerciseId) {
       const exercises = ROUTINE[dayKey] || [];
@@ -7163,11 +7211,290 @@
         try { weightInput.setSelectionRange(keep.start, keep.end); } catch (error) {}
       }
       if (overlay) overlay.hidden = false;
+      updateBrowseNav();
     }
 
-    function openBrowseExercise(id, dayHint) {
+    function browseGroupLabelFrom(el) {
+      if (!el) return "";
+      const summary = el.querySelector("summary");
+      if (!summary) return "";
+      const clone = summary.cloneNode(true);
+      const marks = clone.querySelectorAll("em");
+      for (let i = 0; i < marks.length; i += 1) marks[i].remove();
+      return String(clone.textContent || "").replace(/\s+/g, " ").trim();
+    }
+
+    function visibleBrowseQueue(fromRow, id, dayHint) {
+      const body = document.getElementById("exercisesBrowseBody");
+      if (!body) return [];
+      const library = exercisesBrowseTab === "library";
+      let root = body;
+      if (!library) {
+        const scope = fromRow && fromRow.closest ? fromRow.closest(".browse-program") : null;
+        if (scope) root = scope;
+        else if (id) {
+          const rows = body.querySelectorAll("[data-browse-ex]");
+          for (let i = 0; i < rows.length; i += 1) {
+            if (rows[i].getAttribute("data-browse-ex") !== id) continue;
+            const rowDay = rows[i].getAttribute("data-browse-day");
+            if (dayHint && rowDay && rowDay !== dayHint) continue;
+            const program = rows[i].closest(".browse-program");
+            if (program) { root = program; break; }
+          }
+        }
+      }
+      const rows = root.querySelectorAll("[data-browse-ex]");
+      const queue = [];
+      for (let i = 0; i < rows.length; i += 1) {
+        const row = rows[i];
+        const rowId = row.getAttribute("data-browse-ex");
+        if (!rowId) continue;
+        const rowDay = row.getAttribute("data-browse-day") || "";
+        let groupEl = null;
+        let group = "";
+        let groupName = "";
+        if (library) {
+          groupEl = row.closest("[data-library-group]");
+          group = (groupEl && groupEl.getAttribute("data-library-group")) || "";
+          groupName = browseGroupLabelFrom(groupEl);
+          if (!groupName) {
+            const muscle = MUSCLE_ORDER.find(function (m) { return m.id === group; });
+            groupName = (muscle && muscle.name) || (group === "other" ? "Other" : "");
+          }
+        } else {
+          groupEl = row.closest("[data-browse-workout]");
+          group = (groupEl && groupEl.getAttribute("data-browse-workout")) || rowDay;
+          groupName = browseGroupLabelFrom(groupEl);
+          if (!groupName && group && DAY_META[group]) groupName = DAY_META[group].name || group;
+        }
+        queue.push({ id: rowId, dayHint: rowDay || null, group: group, groupName: groupName });
+      }
+      return queue;
+    }
+
+    function browseQueueLabel() {
+      const item = browseQueue[browseQueueIndex];
+      if (!item) return "";
+      const group = item.group || item.groupName || "";
+      let inGroup = 0;
+      let groupTotal = 0;
+      for (let i = 0; i < browseQueue.length; i += 1) {
+        const other = browseQueue[i];
+        const otherGroup = other.group || other.groupName || "";
+        if (otherGroup !== group) continue;
+        groupTotal += 1;
+        if (i <= browseQueueIndex) inGroup += 1;
+      }
+      const pos = groupTotal ? inGroup + " / " + groupTotal : "";
+      const name = item.groupName || "";
+      if (name && pos) return name + " " + pos;
+      return name || pos;
+    }
+
+    function updateBrowseNav() {
+      const pos = document.getElementById("browseExPos");
+      const prev = document.getElementById("browseExPrev");
+      const next = document.getElementById("browseExNext");
+      const nav = document.getElementById("browseExNav");
+      const n = browseQueue.length;
+      if (pos) pos.textContent = browseQueueLabel();
+      if (prev) prev.disabled = n < 2 || browseQueueIndex <= 0;
+      if (next) next.disabled = n < 2 || browseQueueIndex >= n - 1;
+      if (nav) nav.hidden = n < 1;
+    }
+
+    function resetBrowseCardTransform() {
+      const body = document.getElementById("browseExBody");
+      if (!body) return;
+      body.style.transition = "none";
+      body.style.transform = "translateX(0)";
+    }
+
+    function bounceBrowseCard(dir) {
+      const body = document.getElementById("browseExBody");
+      if (!body) return;
+      const gen = ++browseSlideGen;
+      const bump = dir < 0 ? 28 : -28;
+      body.style.transition = "transform 160ms ease-out";
+      body.style.transform = "translateX(" + bump + "px)";
+      setTimeout(function () {
+        if (gen !== browseSlideGen) return;
+        body.style.transition = "transform 200ms ease-out";
+        body.style.transform = "translateX(0)";
+      }, 160);
+    }
+
+    function showBrowseExerciseAt(index) {
+      const item = browseQueue[index];
+      if (!item) return;
+      browseQueueIndex = index;
+      weightDraft = null;
+      weightTyping = false;
+      customRepsOpen = false;
+      schemeEditOpen = false;
+      schemeDraft = null;
+      cancelLongPress();
+      const ex = resolveBrowseExercise(item.id);
+      if (!ex) return;
+      const shown = ensureBrowseLog(ex, item.dayHint);
+      selectedReps = "";
+      editingSetIndex = null;
+      currentSetIndex = firstOpenSetIndex(shown);
+      refreshBrowseExerciseCard();
+    }
+
+    function goBrowseQueue(dir, instant) {
+      const next = browseQueueIndex + dir;
+      if (next < 0 || next >= browseQueue.length) {
+        bounceBrowseCard(dir);
+        return;
+      }
+      const body = document.getElementById("browseExBody");
+      if (instant || !body) {
+        browseSlideGen += 1;
+        showBrowseExerciseAt(next);
+        resetBrowseCardTransform();
+        return;
+      }
+      const gen = ++browseSlideGen;
+      const width = body.getBoundingClientRect().width || 300;
+      body.style.transition = "transform 200ms ease-out";
+      body.style.transform = "translateX(" + (-dir * width) + "px)";
+      let finished = false;
+      const apply = function () {
+        if (finished || gen !== browseSlideGen) return;
+        finished = true;
+        body.removeEventListener("transitionend", onEnd);
+        showBrowseExerciseAt(next);
+        body.style.transition = "none";
+        body.style.transform = "translateX(" + (dir * width) + "px)";
+        requestAnimationFrame(function () {
+          requestAnimationFrame(function () {
+            if (gen !== browseSlideGen) return;
+            body.style.transition = "transform 200ms ease-out";
+            body.style.transform = "translateX(0)";
+          });
+        });
+      };
+      const onEnd = function (event) {
+        if (event && event.propertyName && event.propertyName !== "transform") return;
+        apply();
+      };
+      body.addEventListener("transitionend", onEnd);
+      setTimeout(apply, 280);
+    }
+
+    function browseSwipeIgnoreTarget(el) {
+      if (!el || !el.closest) return true;
+      return !!el.closest("input, textarea, select, button, a, [data-action], [data-set], [contenteditable='true'], .preview-btn, .scheme-tap, .set-dot, .rep-btn, .bw-chip, .browse-nav-btn, #browseExClose, #browseExBackdrop");
+    }
+
+    function browseEventPoint(event) {
+      const touchList = (event.changedTouches && event.changedTouches.length && event.changedTouches)
+        || (event.touches && event.touches.length && event.touches);
+      if (touchList && touchList[0]) {
+        const t = touchList[0];
+        return { id: t.identifier, x: t.clientX, y: t.clientY, button: 0, pointerType: "touch", isPointer: false };
+      }
+      return { id: event.pointerId, x: event.clientX, y: event.clientY, button: event.button, pointerType: event.pointerType || "mouse", isPointer: true };
+    }
+
+    function onBrowsePointerDown(event) {
+      const overlay = document.getElementById("browseExOverlay");
+      if (!overlay || overlay.hidden || !browseExerciseId) return;
+      if (browseSwipe) return;
+      const pt = browseEventPoint(event);
+      if (pt.pointerType === "mouse" && pt.button !== 0) return;
+      if (browseSwipeIgnoreTarget(event.target)) return;
+      browseSwipe = {
+        id: pt.id,
+        x: pt.x,
+        y: pt.y,
+        dx: 0,
+        dy: 0,
+        axis: null,
+        at: Date.now(),
+        pointer: pt.isPointer
+      };
+    }
+
+    function onBrowsePointerMove(event) {
+      if (!browseSwipe) return;
+      const pt = browseEventPoint(event);
+      if (pt.id !== browseSwipe.id) return;
+      browseSwipe.dx = pt.x - browseSwipe.x;
+      browseSwipe.dy = pt.y - browseSwipe.y;
+      const adx = Math.abs(browseSwipe.dx);
+      const ady = Math.abs(browseSwipe.dy);
+      if (!browseSwipe.axis) {
+        if (adx < 10 && ady < 10) return;
+        browseSwipe.axis = (adx > ady * 1.15 && adx > 10) ? "x" : "y";
+        if (browseSwipe.axis === "x") {
+          const panel = document.querySelector("#browseExOverlay .settings-panel");
+          if (panel) panel.classList.add("is-swiping");
+          if (pt.isPointer) {
+            try { event.currentTarget.setPointerCapture(event.pointerId); } catch (err) {}
+          }
+        }
+      }
+      if (browseSwipe.axis !== "x") return;
+      if (event.cancelable) event.preventDefault();
+      let dx = browseSwipe.dx;
+      if ((browseQueueIndex <= 0 && dx > 0) || (browseQueueIndex >= browseQueue.length - 1 && dx < 0)) dx = dx * 0.28;
+      const body = document.getElementById("browseExBody");
+      if (body) {
+        body.style.transition = "none";
+        body.style.transform = "translateX(" + dx + "px)";
+      }
+    }
+
+    function finishBrowseSwipe(event) {
+      if (!browseSwipe) return;
+      if (event) {
+        const pt = browseEventPoint(event);
+        if (pt.id !== browseSwipe.id) return;
+      }
+      const swipe = browseSwipe;
+      browseSwipe = null;
+      const panel = document.querySelector("#browseExOverlay .settings-panel");
+      if (panel) panel.classList.remove("is-swiping");
+      const body = document.getElementById("browseExBody");
+      if (swipe.axis !== "x") {
+        if (body) resetBrowseCardTransform();
+        return;
+      }
+      const width = (body && body.getBoundingClientRect().width) || 300;
+      const threshold = Math.min(64, Math.max(48, width * 0.18));
+      const elapsed = Date.now() - swipe.at;
+      const flick = elapsed < 280 && Math.abs(swipe.dx) >= 36 && Math.abs(swipe.dx) > Math.abs(swipe.dy) * 1.2;
+      const goNext = swipe.dx <= -threshold || (flick && swipe.dx < 0);
+      const goPrev = swipe.dx >= threshold || (flick && swipe.dx > 0);
+      if (goNext) goBrowseQueue(1);
+      else if (goPrev) goBrowseQueue(-1);
+      else if (body) {
+        body.style.transition = "transform 200ms ease-out";
+        body.style.transform = "translateX(0)";
+      }
+    }
+
+    function onBrowsePointerUp(event) {
+      finishBrowseSwipe(event);
+    }
+
+    function openBrowseExercise(id, dayHint, fromRow) {
       const ex = resolveBrowseExercise(id);
       if (!ex) return;
+      browseQueue = visibleBrowseQueue(fromRow, id, dayHint);
+      let idx = -1;
+      if (dayHint) {
+        idx = browseQueue.findIndex(function (item) { return item.id === id && item.dayHint === dayHint; });
+      }
+      if (idx < 0) idx = browseQueue.findIndex(function (item) { return item.id === id; });
+      if (idx < 0) {
+        browseQueue = [{ id: id, dayHint: dayHint || null, group: "", groupName: "" }];
+        idx = 0;
+      }
+      browseQueueIndex = idx;
       weightDraft = null;
       customRepsOpen = false;
       schemeEditOpen = false;
@@ -7177,6 +7504,7 @@
       selectedReps = "";
       editingSetIndex = null;
       currentSetIndex = firstOpenSetIndex(shown);
+      resetBrowseCardTransform();
       refreshBrowseExerciseCard();
     }
 
@@ -7184,6 +7512,10 @@
       const wasOpen = !!(browseExerciseId || browseLogDay);
       browseExerciseId = null;
       browseLogDay = null;
+      browseQueue = [];
+      browseQueueIndex = 0;
+      browseSwipe = null;
+      browseSlideGen += 1;
       if (wasOpen) {
         selectedReps = "";
         editingSetIndex = null;
@@ -7194,8 +7526,15 @@
       }
       const overlay = document.getElementById("browseExOverlay");
       if (overlay) overlay.hidden = true;
+      const panel = overlay && overlay.querySelector(".settings-panel");
+      if (panel) panel.classList.remove("is-swiping");
       const body = document.getElementById("browseExBody");
-      if (body) body.innerHTML = "";
+      if (body) {
+        body.innerHTML = "";
+        body.style.transition = "none";
+        body.style.transform = "";
+      }
+      updateBrowseNav();
     }
 
     function browseSchemeFieldRow(label, field, value, dayKey, id) {
@@ -12610,7 +12949,7 @@
       const resetSplit = event.target.closest("[data-browse-reset-split]");
       if (resetSplit) { browseResetConfirm = { kind: "split", id: resetSplit.getAttribute("data-browse-reset-split") }; renderExercisesBrowse(); return; }
       const row = event.target.closest("[data-browse-ex]");
-      if (row) { openBrowseExercise(row.getAttribute("data-browse-ex"), row.getAttribute("data-browse-day")); }
+      if (row) { openBrowseExercise(row.getAttribute("data-browse-ex"), row.getAttribute("data-browse-day"), row); }
     });
     document.getElementById("exercisesBrowseBody").addEventListener("input", function (event) {
       const box = event.target.closest("[data-browse-add-query]");
@@ -12629,7 +12968,29 @@
       const overlay = document.getElementById("browseExOverlay");
       if (!overlay) return;
       overlay.addEventListener("click", function (event) {
+        if (event.target.closest("#browseExPrev")) { event.preventDefault(); goBrowseQueue(-1); return; }
+        if (event.target.closest("#browseExNext")) { event.preventDefault(); goBrowseQueue(1); return; }
         if (event.target.id === "browseExOverlay" || event.target.id === "browseExBackdrop" || event.target.id === "browseExClose" || event.target.closest("#browseExClose")) closeBrowseExercise();
+      });
+      const panel = overlay.querySelector(".settings-panel") || overlay;
+      panel.addEventListener("pointerdown", onBrowsePointerDown);
+      panel.addEventListener("pointermove", onBrowsePointerMove, { passive: false });
+      panel.addEventListener("pointerup", onBrowsePointerUp);
+      panel.addEventListener("pointercancel", onBrowsePointerUp);
+      panel.addEventListener("touchstart", onBrowsePointerDown, { passive: true });
+      panel.addEventListener("touchmove", function (event) {
+        onBrowsePointerMove(event);
+        if (browseSwipe && browseSwipe.axis === "x" && event.cancelable) event.preventDefault();
+      }, { passive: false });
+      panel.addEventListener("touchend", onBrowsePointerUp);
+      panel.addEventListener("touchcancel", onBrowsePointerUp);
+      document.addEventListener("keydown", function (event) {
+        if (overlay.hidden) return;
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        const t = event.target;
+        if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+        event.preventDefault();
+        goBrowseQueue(event.key === "ArrowRight" ? 1 : -1);
       });
     }
     bindBrowseExOverlay();
