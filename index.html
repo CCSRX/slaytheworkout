@@ -798,6 +798,29 @@
     .today-shortcut-btn strong { font-size: 22px; font-weight: 900; line-height: 1.2; }
     .today-shortcut-btn.workout::after { content: ""; position: absolute; top: 50%; right: 16px; width: 10px; height: 10px; box-sizing: border-box; border-top: 2.5px solid currentColor; border-right: 2.5px solid currentColor; transform: translateY(-50%) rotate(45deg); opacity: 0.72; pointer-events: none; }
     .today-shortcut-btn.rest .today-shortcut-label { opacity: 1; color: var(--mute); }
+    /* v274: custom program */
+    .custom-program-box { margin: 10px 0 0; display: grid; gap: 10px; }
+    .custom-program-box[hidden] { display: none; }
+    .custom-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .custom-chip { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--card-2); font-size: 13px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .custom-chip i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+    .custom-edit-btn { width: 100%; min-height: 44px; }
+    .cust-edit { margin: 0 16px 12px; display: grid; gap: 10px; }
+    .cust-field { display: grid; gap: 6px; font-size: 12px; font-weight: 800; color: var(--mute); }
+    .cust-name { width: 100%; min-height: 44px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; font-size: 16px; font-weight: 800; box-sizing: border-box; }
+    .cust-swatches { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+    .cust-swatch { min-height: 44px; border-radius: 12px; border: 2px solid transparent; color: #101820; font-size: 18px; font-weight: 900; touch-action: manipulation; }
+    .cust-swatch[aria-pressed="true"] { border-color: var(--text); }
+    .cust-day-actions { padding: 0; }
+    .cust-day-actions button:disabled { opacity: 0.4; }
+    .cust-empty, .cust-hint { margin: 0; font-size: 13px; line-height: 1.4; color: var(--mute); }
+    .cust-section-tools { display: grid; gap: 8px; margin: 8px 0 0; }
+    .cust-section-tools .browse-add-btn { margin: 0; }
+    .cust-section-tools button:disabled { opacity: 0.4; }
+    .browse-add-groups { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 8px; }
+    .browse-add-groups button { flex: none; min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; font-size: 13px; font-weight: 800; touch-action: manipulation; }
+    .browse-add-groups button[aria-pressed="true"] { background: var(--acc); color: var(--acc-ink); border-color: var(--acc); }
+    .browse-add-heading { margin: 8px 0 0; font-size: 12px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; color: var(--mute); }
     .program-picker { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0 0 20px; }
     .program-option { min-height: 76px; padding: 12px 8px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); font-size: 16px; font-weight: 800; touch-action: manipulation; }
     .program-option[aria-pressed="true"] { background: var(--acc); color: var(--acc-ink); border-color: var(--acc); }
@@ -954,7 +977,7 @@
     .weekdays-picker { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
     .weekdays-option { flex: 1 1 0; min-width: 0; min-height: 48px; border: 1px solid var(--line); border-radius: 12px; background: var(--card-2); color: var(--text); font-size: 18px; font-weight: 800; touch-action: manipulation; }
     .weekdays-option[aria-pressed="true"] { background: var(--acc); color: var(--acc-ink); border-color: var(--acc); }
-    .settings-program-picker { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 8px 0 0; }
+    .settings-program-picker { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 8px 0 0; }
     .settings-program-picker .program-option { min-height: 56px; padding: 8px 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--card-2); color: var(--text); font-size: 15px; font-weight: 800; line-height: 1.2; }
     .settings-program-picker .program-option[aria-pressed="true"] { background: var(--acc); color: var(--acc-ink); border-color: var(--acc); }
     .weekdays-preview { margin: 8px 0 0; font-size: 13px; line-height: 1.4; color: var(--mute); }
@@ -1270,7 +1293,7 @@
       border-radius: 14px; background: var(--card); color: var(--text); font-size: 16px; font-weight: 700;
       box-sizing: border-box;
     }
-    .browse-add-list { max-height: 240px; overflow-y: auto; display: grid; gap: 6px; margin: 0 0 8px; }
+    .browse-add-list { max-height: 300px; overflow-y: auto; display: grid; gap: 6px; margin: 0 0 8px; }
     .browse-add-option {
       width: 100%; text-align: left; min-height: 44px; padding: 8px 12px; border-radius: 12px;
       border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit;
@@ -1743,6 +1766,7 @@
         <section class="settings-section" aria-labelledby="programTitle">
           <h3 id="programTitle">Program</h3>
           <div id="programPicker" class="settings-program-picker" role="group" aria-labelledby="programTitle"></div>
+          <div id="customProgramBox" class="custom-program-box" hidden></div>
           <span id="weekDaysTitle" class="settings-label">Training days</span>
           <p class="settings-help" id="weekDaysNote"></p>
           <div class="weekdays-picker" id="weekDaysPicker" role="group" aria-labelledby="weekDaysTitle"></div>
@@ -2356,7 +2380,9 @@
     const PROGRAMS = {
       ppl: { name: "Push / Pull / Legs", days: ["push", "pull", "legs"] },
       upperLower: { name: "Upper / Lower", days: ["upperA", "lowerA", "upperB", "lowerB"] },
-      fullBody: { name: "Full Body", days: ["fullA", "fullB"] }
+      fullBody: { name: "Full Body", days: ["fullA", "fullB"] },
+      // v274: your own days. The list is computed from state.customProgram (days with at least one exercise).
+      custom: { name: "Custom", get days() { return customActiveDays(); } }
     };
     const EXERCISE_ALTERNATIVES = {
       bench: [
@@ -2486,6 +2512,64 @@
     let CUSTOM_EXERCISES = {};
     let ADDED_EXERCISES = {};
 
+    // ---------- Custom program (v274) ----------
+    // Your own training days: a name, a colour and a list of lifts each. A custom day is a slot id "cd1", "cd2", ...
+    // (never reused, so history keeps its label). Each slot is registered into DAY_META / ROUTINE / ALL_DAYS, so logs,
+    // sessions, records and the week planner treat it like any built-in day. Its lifts live in state.dayCustom[id].
+    const CUSTOM_PALETTE = [
+      { id: "orange", name: "Orange", color: "#ff6b4a" },
+      { id: "blue", name: "Blue", color: "#4aa8ff" },
+      { id: "green", name: "Green", color: "#5dcf6e" },
+      { id: "purple", name: "Purple", color: "#a78bfa" },
+      { id: "pink", name: "Pink", color: "#ff6fb1" },
+      { id: "amber", name: "Amber", color: "#ffb020" },
+      { id: "teal", name: "Teal", color: "#2dd4bf" },
+      { id: "slate", name: "Slate", color: "#c5ccd6" }
+    ];
+    const CUSTOM_DAY_LIMIT = 7;
+    const CUSTOM_NAME_MAX = 16;
+    const CUSTOM_PROGRAM = { days: [], meta: {}, next: 1 };
+    const isCustomDay = day => typeof day === "string" && /^cd[0-9]{1,4}$/.test(day);
+    function customActiveDays() { return CUSTOM_PROGRAM.days.filter(id => ROUTINE[id] && ROUTINE[id].length); }
+    function cleanCustomName(value) {
+      return String(value == null ? "" : value).replace(/[<>"\u0000-\u001f]/g, "").replace(/\s+/g, " ").trim().slice(0, CUSTOM_NAME_MAX).trim();
+    }
+    function cleanCustomColor(value) {
+      const hit = CUSTOM_PALETTE.find(item => item.color === String(value || "").toLowerCase());
+      return hit ? hit.color : CUSTOM_PALETTE[0].color;
+    }
+    function normalizeCustomProgram(raw) {
+      const out = { days: [], meta: {}, next: 1 };
+      if (!raw || typeof raw !== "object") return out;
+      const meta = raw.meta && typeof raw.meta === "object" ? raw.meta : {};
+      let top = 0;
+      Object.keys(meta).forEach(id => {
+        if (!isCustomDay(id) || !meta[id] || typeof meta[id] !== "object") return;
+        out.meta[id] = { name: cleanCustomName(meta[id].name) || "Day " + id.slice(2), color: cleanCustomColor(meta[id].color) };
+        top = Math.max(top, Number(id.slice(2)));
+      });
+      (Array.isArray(raw.days) ? raw.days : []).forEach(id => {
+        if (out.meta[id] && !out.days.includes(id) && out.days.length < CUSTOM_DAY_LIMIT) out.days.push(id);
+      });
+      out.next = Math.max(top + 1, Math.min(9999, Math.round(Number(raw.next)) || 1));
+      return out;
+    }
+    function registerCustomDay(id) {
+      const meta = CUSTOM_PROGRAM.meta[id];
+      if (!meta) return;
+      if (!ROUTINE[id]) ROUTINE[id] = [];
+      if (!BASE_ROUTINE[id]) BASE_ROUTINE[id] = [];
+      if (!ALL_DAYS.includes(id)) ALL_DAYS.push(id);
+      DAY_META[id] = meta;
+    }
+    // Replaces the content in place, so state.customProgram and CUSTOM_PROGRAM stay the same object.
+    function applyCustomProgram(cp) {
+      CUSTOM_PROGRAM.days = cp.days;
+      CUSTOM_PROGRAM.meta = cp.meta;
+      CUSTOM_PROGRAM.next = cp.next;
+      Object.keys(CUSTOM_PROGRAM.meta).forEach(registerCustomDay);
+    }
+
     function normalizeCustomExercises(raw) {
       const out = {};
       if (!raw || typeof raw !== "object") return out;
@@ -2598,16 +2682,174 @@
       (BASE_ROUTINE[day] || []).concat(Object.values(CUSTOM_EXERCISES)).forEach(ex => { if (!ids.has(ex.id)) { ids.add(ex.id); list.push(ex); } });
       return list;
     }
-    const normalizeProgram = value => Object.hasOwn(PROGRAMS, value) ? value : "ppl";
-    const dayOrder = () => PROGRAMS[state.program].days;
-    const programForDay = day => Object.keys(PROGRAMS).find(key => PROGRAMS[key].days.includes(day)) || (day === "fullC" ? "fullBody" : "ppl");
+    const normalizeProgram = value => Object.hasOwn(PROGRAMS, value) && (value !== "custom" || customActiveDays().length) ? value : "ppl";
+    const dayOrder = () => PROGRAMS[state.program].days.length ? PROGRAMS[state.program].days : PROGRAMS.ppl.days;
+    const programForDay = day => Object.keys(PROGRAMS).find(key => PROGRAMS[key].days.includes(day)) || (isCustomDay(day) ? "custom" : day === "fullC" ? "fullBody" : "ppl");
     const sessionProgram = session => PROGRAMS[session.program]?.days.includes(session.day) ? session.program : programForDay(session.day);
     const selectedSession = session => sessionProgram(session) === state.program && dayOrder().includes(session.day);
     const emptyUpdatedAt = () => Object.fromEntries(ALL_DAYS.map(day => [day, ""]));
     const normalizeUpdatedAt = source => Object.fromEntries(ALL_DAYS.map(day => [day, source?.[day] ? String(source[day]) : ""]));
 
+    // ---- Custom program: editing (v274) ----
+    function customDayLabel(id) { return (CUSTOM_PROGRAM.meta[id] && CUSTOM_PROGRAM.meta[id].name) || "Day"; }
+
+    function ensureCustomDayState(id) {
+      if (!state.logs) state.logs = {};
+      if (!state.logs[id]) state.logs[id] = {};
+      if (!state.logDates) state.logDates = {};
+      if (!state.logDates[id]) state.logDates[id] = {};
+      if (!state.updatedAt) state.updatedAt = {};
+      if (state.updatedAt[id] == null) state.updatedAt[id] = "";
+      (ROUTINE[id] || []).forEach(ex => {
+        if (!Array.isArray(state.logs[id][ex.id])) state.logs[id][ex.id] = emptyExerciseLog(ex);
+      });
+    }
+
+    function setCustomDayExercises(id, ids) {
+      if (!state.dayCustom) state.dayCustom = {};
+      state.dayCustom[id] = ids.slice();
+      ROUTINE[id] = ids.map(exId => baseExerciseFor(id, exId)).filter(Boolean);
+      ensureCustomDayState(id);
+    }
+
+    function nextCustomColor(used, preferred) {
+      if (preferred && CUSTOM_PALETTE.some(item => item.color === preferred) && !used.includes(preferred)) return preferred;
+      const free = CUSTOM_PALETTE.find(item => !used.includes(item.color));
+      return free ? free.color : CUSTOM_PALETTE[used.length % CUSTOM_PALETTE.length].color;
+    }
+
+    function newCustomDay(name, color) {
+      const id = "cd" + CUSTOM_PROGRAM.next;
+      CUSTOM_PROGRAM.next += 1;
+      CUSTOM_PROGRAM.meta[id] = { name: cleanCustomName(name) || "Day " + (CUSTOM_PROGRAM.days.length + 1), color: cleanCustomColor(color) };
+      CUSTOM_PROGRAM.days.push(id);
+      registerCustomDay(id);
+      setCustomDayExercises(id, []);
+      return id;
+    }
+
+    // First time Custom is chosen: start from the days of the program in use, so nothing starts empty.
+    function seedCustomProgram(fromProgram) {
+      if (customActiveDays().length) return;
+      const source = (fromProgram !== "custom" && PROGRAMS[fromProgram] ? PROGRAMS[fromProgram] : PROGRAMS.ppl).days.slice();
+      CUSTOM_PROGRAM.days = [];
+      source.slice(0, CUSTOM_DAY_LIMIT).forEach(day => {
+        const used = CUSTOM_PROGRAM.days.map(id => CUSTOM_PROGRAM.meta[id].color);
+        const id = newCustomDay(DAY_META[day].name, nextCustomColor(used, DAY_META[day].color));
+        setCustomDayExercises(id, (ROUTINE[day] || []).map(ex => ex.id));
+        // Carry the weights over, so the first custom workout starts from what you lifted.
+        (ROUTINE[id] || []).forEach(ex => {
+          const rows = state.logs[day] && state.logs[day][ex.id];
+          if (!Array.isArray(rows)) return;
+          state.logs[id][ex.id] = emptyExerciseLog(ex).map((row, i) => ({ weight: rows[i] && rows[i].weight != null ? String(rows[i].weight) : "", reps: "" }));
+          if (state.logDates[day] && state.logDates[day][ex.id]) state.logDates[id][ex.id] = state.logDates[day][ex.id];
+        });
+      });
+    }
+
+    // Wraps a change to the day list: weeks before this one keep their layout, the layout restarts from the new days.
+    function customStructure(mutate) {
+      if (state.program === "custom" && customActiveDays().length) recordWeekPlanChange();
+      mutate();
+      customAfterStructure();
+      saveState();
+      render();
+      renderWeekDaysSetting();
+    }
+
+    function customAfterStructure() {
+      if (state.weekPlans) delete state.weekPlans.custom;
+      const overrides = state.dayOverrides && state.dayOverrides.custom;
+      if (overrides) Object.keys(overrides).forEach(stamp => { if (overrides[stamp] !== "rest" && overrides[stamp] !== "train") delete overrides[stamp]; });
+      if (state.program === "custom") {
+        const order = dayOrder();
+        if (!order.includes(state.currentDay)) state.currentDay = order[0];
+        if (state.lastDay && !order.includes(state.lastDay)) { state.lastDay = null; state.lastExerciseId = null; }
+        if (activeExerciseId && !order.some(day => findExercise(day, activeExerciseId))) activeExerciseId = null;
+      }
+    }
+
+    function customSetNote(message, dayId) { customNote = message; customNoteDay = dayId || ""; }
+
+    // Clicks in the custom program editor (Extra > Exercises > Splits). Returns true when it handled the click.
+    function handleCustomClick(event) {
+      const t = event.target;
+      if (t.closest("[data-cust-edit]")) {
+        customEditing = true; customRemoveConfirm = null; customSetNote("");
+        browseAddDay = null; browseRemoveConfirm = null; browseSchemeEdit = null;
+        renderExercisesBrowse();
+        return true;
+      }
+      if (t.closest("[data-cust-done]")) {
+        customEditing = false; customRemoveConfirm = null; customSetNote("");
+        browseAddDay = null; browseAddQuery = ""; browseAddGroup = ""; browseRemoveConfirm = null; browseSchemeEdit = null; browseSchemeDraft = null;
+        renderExercisesBrowse();
+        return true;
+      }
+      if (t.closest("[data-cust-add-day]")) {
+        if (CUSTOM_PROGRAM.days.length >= CUSTOM_DAY_LIMIT) return true;
+        let created = "";
+        customStructure(() => {
+          const used = CUSTOM_PROGRAM.days.map(id => CUSTOM_PROGRAM.meta[id].color);
+          created = newCustomDay("Day " + (CUSTOM_PROGRAM.days.length + 1), nextCustomColor(used));
+        });
+        browseAddDay = created; browseAddQuery = ""; browseAddGroup = ""; browseAddError = ""; customSetNote("");
+        renderExercisesBrowse();
+        const added = document.querySelector('#exercisesBrowseBody [data-browse-workout="' + created + '"]');
+        if (added) added.scrollIntoView({ block: "start" });
+        return true;
+      }
+      const swatch = t.closest("[data-cust-color]");
+      if (swatch) {
+        const meta = CUSTOM_PROGRAM.meta[swatch.getAttribute("data-day")];
+        if (meta) { meta.color = cleanCustomColor(swatch.getAttribute("data-cust-color")); saveState(); render(); }
+        return true;
+      }
+      const move = t.closest("[data-cust-move]");
+      if (move) {
+        const id = move.getAttribute("data-day");
+        const from = CUSTOM_PROGRAM.days.indexOf(id);
+        const to = from + Number(move.getAttribute("data-cust-move"));
+        if (from >= 0 && to >= 0 && to < CUSTOM_PROGRAM.days.length) {
+          customStructure(() => { const list = CUSTOM_PROGRAM.days; list.splice(to, 0, list.splice(from, 1)[0]); });
+          const moved = document.querySelector('#exercisesBrowseBody [data-browse-workout="' + id + '"]');
+          if (moved) moved.scrollIntoView({ block: "nearest" });
+        }
+        return true;
+      }
+      const removeAsk = t.closest("[data-cust-remove-day]");
+      if (removeAsk) {
+        const id = removeAsk.getAttribute("data-cust-remove-day");
+        const others = customActiveDays().filter(day => day !== id);
+        if (CUSTOM_PROGRAM.days.length <= 1 || (state.program === "custom" && !others.length)) {
+          customRemoveConfirm = null;
+          customSetNote("Keep at least one day with exercises.", id);
+        } else { customRemoveConfirm = id; customSetNote(""); }
+        renderExercisesBrowse();
+        return true;
+      }
+      if (t.closest("[data-cust-remove-cancel]")) { customRemoveConfirm = null; renderExercisesBrowse(); return true; }
+      const removeOk = t.closest("[data-cust-remove-confirm]");
+      if (removeOk) {
+        const id = removeOk.getAttribute("data-cust-remove-confirm");
+        customRemoveConfirm = null; browseAddDay = browseAddDay === id ? null : browseAddDay;
+        // The day leaves the program but keeps its name, colour, lifts and logs, so history stays labelled.
+        customStructure(() => { CUSTOM_PROGRAM.days = CUSTOM_PROGRAM.days.filter(day => day !== id); });
+        return true;
+      }
+      const group = t.closest("[data-browse-add-group]");
+      if (group) {
+        browseAddGroup = group.getAttribute("data-browse-add-group") || "";
+        const form = group.closest(".browse-add-form");
+        if (form && browseAddDay) form.outerHTML = renderBrowseAddForm(browseAddDay);
+        return true;
+      }
+      return false;
+    }
+
     function setProgram(program, keepSettings) {
       if (!Object.hasOwn(PROGRAMS, program) || state.program === program) return;
+      if (program === "custom" && !customActiveDays().length) seedCustomProgram(state.program);
       cancelLongPress();
       writeResume({}); // a program switch forgets the remembered exercises (v161)
       state.program = program;
@@ -2628,6 +2870,13 @@
       document.getElementById("programPicker").innerHTML = Object.entries(PROGRAMS).map(([id, program]) =>
         '<button type="button" class="program-option" data-program="' + id + '" aria-pressed="' + (id === state.program) + '">' + program.name + '</button>').join('');
       document.getElementById("workoutProgramName").textContent = PROGRAMS[state.program].name;
+      const customBox = document.getElementById("customProgramBox");
+      if (customBox) {
+        customBox.hidden = state.program !== "custom";
+        customBox.innerHTML = state.program !== "custom" ? "" :
+          '<div class="custom-chips">' + CUSTOM_PROGRAM.days.map(id => '<span class="custom-chip"><i style="background:' + CUSTOM_PROGRAM.meta[id].color + '"></i>' + escapeHtml(CUSTOM_PROGRAM.meta[id].name) + '</span>').join("") + '</div>' +
+          '<button type="button" class="data-btn custom-edit-btn" id="customEditBtn">Edit custom days</button>';
+      }
       const hint = document.getElementById("programHint");
       if (hint) {
         hint.textContent = PROGRAMS[state.program].name + " · change in Settings";
@@ -2911,6 +3160,7 @@
         weekPlanHistory: {},
         dayOverrides: {},
         dayCustom: {},
+        customProgram: CUSTOM_PROGRAM,
         customExercises: {},
         addedExercises: {},
         schemeOverrides: {},
@@ -2980,8 +3230,7 @@
           return fallback;
         }
         const parsed = JSON.parse(raw);
-        const program = normalizeProgram(parsed.program);
-        const currentDay = PROGRAMS[program].days.includes(parsed.currentDay) ? parsed.currentDay : PROGRAMS[program].days[0];
+        applyCustomProgram(normalizeCustomProgram(parsed.customProgram));
         const updatedAt = parsed.updatedAt && typeof parsed.updatedAt === "object" ? parsed.updatedAt : {};
         const customExercises = normalizeCustomExercises(parsed.customExercises);
         CUSTOM_EXERCISES = customExercises;
@@ -2989,11 +3238,14 @@
         applyAddedExercises(addedExercises);
         const dayCustom = normalizeDayCustom(parsed.dayCustom);
         applyDayCustom(dayCustom, customExercises);
+        const program = normalizeProgram(parsed.program);
+        const currentDay = PROGRAMS[program].days.includes(parsed.currentDay) ? parsed.currentDay : PROGRAMS[program].days[0];
         const schemeOverrides = normalizeSchemeOverrides(parsed.schemeOverrides);
         applySchemeOverrides(schemeOverrides);
         return {
           schemeOverrides: schemeOverrides,
           dayCustom: dayCustom,
+          customProgram: CUSTOM_PROGRAM,
           customExercises: customExercises,
           addedExercises: addedExercises,
           program: program,
@@ -3166,6 +3418,7 @@
         weekPlanHistory: state.weekPlanHistory,
         dayOverrides: state.dayOverrides,
         dayCustom: state.dayCustom,
+        customProgram: state.customProgram,
         customExercises: state.customExercises,
         addedExercises: state.addedExercises,
         schemeOverrides: state.schemeOverrides,
@@ -3234,6 +3487,19 @@
       }
       const currentDay = payload.currentDay;
       const updatedAt = payload.updatedAt && typeof payload.updatedAt === "object" ? payload.updatedAt : {};
+      // v274: custom days first, so their ids, lifts and logs are known before the rest is read.
+      const keepCustomLists = {};
+      if (payload.customProgram && typeof payload.customProgram === "object") applyCustomProgram(normalizeCustomProgram(payload.customProgram));
+      else Object.keys(state.dayCustom || {}).filter(isCustomDay).forEach(id => { keepCustomLists[id] = state.dayCustom[id]; });
+      state.customProgram = CUSTOM_PROGRAM;
+      if (payload.customExercises || payload.dayCustom || payload.addedExercises) {
+        state.customExercises = normalizeCustomExercises(payload.customExercises);
+        CUSTOM_EXERCISES = state.customExercises;
+        state.addedExercises = normalizeAddedExercises(payload.addedExercises);
+        applyAddedExercises(state.addedExercises);
+        state.dayCustom = normalizeDayCustom(Object.assign({}, keepCustomLists, payload.dayCustom));
+        applyDayCustom(state.dayCustom, state.customExercises);
+      }
       state.program = normalizeProgram(payload.program);
       state.currentDay = dayOrder().includes(currentDay) ? currentDay : dayOrder()[0];
       Object.assign(state, normalizeLastLocation(payload));
@@ -3270,14 +3536,6 @@
       state.sleepGentle = normalizeSleepGentle(payload.sleepGentle);
       state.sleepGentleMax = normalizeSleepGentleMax(payload.sleepGentleMax);
       state.sleepGentleOffMax = normalizeSleepGentleOffMax(payload.sleepGentleOffMax);
-      if (payload.customExercises || payload.dayCustom || payload.addedExercises) {
-        state.customExercises = normalizeCustomExercises(payload.customExercises);
-        CUSTOM_EXERCISES = state.customExercises;
-        state.addedExercises = normalizeAddedExercises(payload.addedExercises);
-        applyAddedExercises(state.addedExercises);
-        state.dayCustom = normalizeDayCustom(payload.dayCustom);
-        applyDayCustom(state.dayCustom, state.customExercises);
-      }
       if (payload.weekPlans) state.weekPlans = normalizeWeekPlans(payload.weekPlans);
       if (payload.weekPlanHistory) state.weekPlanHistory = normalizeWeekPlanHistory(payload.weekPlanHistory);
       if (payload.dayOverrides) state.dayOverrides = normalizeDayOverrides(payload.dayOverrides);
@@ -4585,8 +4843,9 @@
 
     // Workouts per week (v154). Absent = the original layouts (PPL Mon–Sat, Upper/Lower Mon/Tue/Thu/Fri, Full Body Mon/Thu).
     // v173: any count from 1 to 7 training days for every program.
-    const WEEK_DAY_OPTIONS = { ppl: [1, 2, 3, 4, 5, 6, 7], upperLower: [1, 2, 3, 4, 5, 6, 7], fullBody: [1, 2, 3, 4, 5, 6, 7] };
-    const DEFAULT_DAYS_PER_WEEK = { ppl: 6, upperLower: 4, fullBody: 2 };
+    const WEEK_DAY_OPTIONS = { ppl: [1, 2, 3, 4, 5, 6, 7], upperLower: [1, 2, 3, 4, 5, 6, 7], fullBody: [1, 2, 3, 4, 5, 6, 7], custom: [1, 2, 3, 4, 5, 6, 7] };
+    // v274: Custom trains each of your own days once a week by default.
+    const DEFAULT_DAYS_PER_WEEK = { ppl: 6, upperLower: 4, fullBody: 2, get custom() { return Math.max(1, Math.min(7, customActiveDays().length)); } };
     // Weekday positions (0 = Monday) used for each count; the program's days fill them in cycle order.
     const TRAINING_POSITIONS = { 1: [0], 2: [0, 3], 3: [0, 2, 4], 4: [0, 1, 3, 4], 5: [0, 1, 2, 4, 5], 6: [0, 1, 2, 3, 4, 5], 7: [0, 1, 2, 3, 4, 5, 6] };
 
@@ -4608,6 +4867,7 @@
     function planForDays(program, count) {
       const days = PROGRAMS[program].days;
       const plan = [null, null, null, null, null, null, null];
+      if (!days.length) return plan;
       (TRAINING_POSITIONS[count] || []).forEach((pos, i) => { plan[pos] = days[i % days.length]; });
       return plan;
     }
@@ -6104,14 +6364,19 @@
         parts.push('<button type="button" class="add-ex-btn" data-action="add-ex-open">+ Add exercise</button>');
       }
       parts.push('<p class="edit-hint">Swipe left or right to change day. Press and hold an exercise, then drag it to move it. Tap × to remove one.</p>');
-      if (state.dayCustom && state.dayCustom[dayKey]) parts.push('<button type="button" class="restore-ex-btn" data-action="restore-day-exercises">Restore original exercises</button>');
+      if (state.dayCustom && state.dayCustom[dayKey] && !isCustomDay(dayKey)) parts.push('<button type="button" class="restore-ex-btn" data-action="restore-day-exercises">Restore original exercises</button>');
       parts.push("</section>");
       return parts.join("");
     }
 
     function commitDayList(dayKey, list) {
+      // A custom day with no lifts is left out of the program, so adding its first lift (or removing its last) changes the week.
+      const flips = isCustomDay(dayKey) && (ROUTINE[dayKey] || []).length === 0 !== (list.length === 0);
+      if (flips && !list.length && customActiveDays().every(day => day === dayKey) && state.program === "custom") return;
+      if (flips && state.program === "custom" && customActiveDays().length) recordWeekPlanChange();
       const wasComplete = dayLogsComplete(dayKey);
       ROUTINE[dayKey] = list;
+      if (flips) customAfterStructure();
       state.dayCustom[dayKey] = list.map(ex => ex.id);
       if (!state.logs[dayKey]) state.logs[dayKey] = {};
       if (!state.logDates[dayKey]) state.logDates[dayKey] = {};
@@ -6533,9 +6798,9 @@
         body.innerHTML = '<div class="ob-options" role="group" aria-label="Choose your split">' + Object.entries(PROGRAMS).map(([id, program]) => {
           const on = obDraft.program === id;
           const def = DEFAULT_DAYS_PER_WEEK[id];
-          const note = def + (def === 1 ? " day" : " days") + " per week by default";
+          const note = id === "custom" ? "Name and colour your own days" : def + (def === 1 ? " day" : " days") + " per week by default";
           return '<button type="button" class="ob-option" data-ob-program="' + id + '" aria-pressed="' + on + '">' + escapeHtml(program.name) + '<small>' + escapeHtml(note) + '</small></button>';
-        }).join("") + '</div>';
+        }).join("") + '</div>' + (obDraft.program === "custom" ? '<p class="ob-note">Starts as Push / Pull / Legs. Rename, recolour and change the days later in Settings.</p>' : '');
       } else {
         const options = WEEK_DAY_OPTIONS[obDraft.program];
         if (!options.includes(obDraft.days)) obDraft.days = DEFAULT_DAYS_PER_WEEK[obDraft.program];
@@ -6832,6 +7097,11 @@
     let exercisesBrowseTab = "splits";
     let exercisesLibraryQuery = "";
     let exercisesBrowseEditing = false;
+    let customEditing = false;
+    let customRemoveConfirm = null;
+    let customNote = "";
+    let customNoteDay = "";
+    let browseAddGroup = "";
     let browseAddDay = null;
     let browseAddQuery = "";
     let browseAddError = "";
@@ -7137,6 +7407,7 @@
       }
       browseAddDay = null;
       browseAddQuery = "";
+      browseAddGroup = "";
       browseAddError = "";
       commitDayList(dayKey, (ROUTINE[dayKey] || []).concat([ex]));
     }
@@ -7737,20 +8008,38 @@
       const q = (browseAddQuery || "").trim().toLowerCase();
       const have = {};
       (ROUTINE[dayKey] || []).forEach(function (ex) { have[ex.id] = true; });
-      const list = builtInExerciseLibrary().filter(function (item) {
+      const base = builtInExerciseLibrary().filter(function (item) {
         if (!item.id || have[item.id]) return false;
         if (!libraryItemAvailable(item)) return false;
         if (!q) return true;
         const hay = (item.name + " " + (item.equipmentLabels || []).join(" ")).toLowerCase();
         return hay.indexOf(q) >= 0;
       });
+      const counts = {};
+      base.forEach(function (item) { counts[item.group] = (counts[item.group] || 0) + 1; });
+      if (browseAddGroup && !counts[browseAddGroup]) browseAddGroup = "";
+      const list = browseAddGroup ? base.filter(function (item) { return item.group === browseAddGroup; }) : base;
       const parts = ['<div class="browse-add-form">'];
       parts.push('<input type="search" class="browse-add-search" data-browse-add-query placeholder="Search the library" value="' + escapeHtml(browseAddQuery || "") + '" autocomplete="off">');
+      const groups = MUSCLE_ORDER.filter(function (m) { return counts[m.id]; });
+      if (counts.other) groups.push({ id: "other", name: "Other" });
+      parts.push('<div class="browse-add-groups" role="group" aria-label="Muscle group"><button type="button" data-browse-add-group="" aria-pressed="' + (!browseAddGroup) + '">All</button>' + groups.map(function (m) {
+        return '<button type="button" data-browse-add-group="' + m.id + '" aria-pressed="' + (browseAddGroup === m.id) + '">' + escapeHtml(m.name) + "</button>";
+      }).join("") + "</div>");
       if (browseAddError) parts.push('<p class="browse-add-error">' + escapeHtml(browseAddError) + "</p>");
       if (!list.length) parts.push('<p class="browse-lib-empty">No matching exercises to add.</p>');
       else {
         parts.push('<div class="browse-add-list">');
-        list.forEach(function (item) {
+        let lastGroup = null;
+        list.slice().sort(function (a, b) {
+          const ia = MUSCLE_ORDER.findIndex(function (m) { return m.id === a.group; }), ib = MUSCLE_ORDER.findIndex(function (m) { return m.id === b.group; });
+          return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+        }).forEach(function (item) {
+          if (item.group !== lastGroup) {
+            lastGroup = item.group;
+            const m = MUSCLE_ORDER.find(function (x) { return x.id === item.group; });
+            parts.push('<h4 class="browse-add-heading">' + escapeHtml(m ? m.name : "Other") + "</h4>");
+          }
           const meta = (item.equipmentLabels || []).concat(item.scheme ? [item.scheme] : []).join(" · ");
           parts.push('<button type="button" class="browse-add-option" data-browse-add-pick="' + escapeHtml(item.id) + '" data-day="' + dayKey + '">' + escapeHtml(item.name) + (meta ? "<em>" + escapeHtml(meta) + "</em>" : "") + "</button>");
         });
@@ -7760,12 +8049,56 @@
       return parts.join("");
     }
 
+    // ---- Custom program editor pieces (v274) ----
+    function customDayEditHtml(id) {
+      const meta = CUSTOM_PROGRAM.meta[id];
+      if (!meta) return "";
+      const idx = CUSTOM_PROGRAM.days.indexOf(id);
+      const last = CUSTOM_PROGRAM.days.length - 1;
+      const parts = ['<div class="cust-edit" data-cust-day="' + id + '">'];
+      parts.push('<label class="cust-field"><span>Name</span><input type="text" class="cust-name" data-cust-name="' + id + '" maxlength="' + CUSTOM_NAME_MAX + '" value="' + escapeHtml(meta.name) + '" autocomplete="off" autocapitalize="words" aria-label="Day name"></label>');
+      parts.push('<div class="cust-field"><span>Colour</span><div class="cust-swatches" role="group" aria-label="Day colour">' + CUSTOM_PALETTE.map(function (c) {
+        const on = meta.color === c.color;
+        return '<button type="button" class="cust-swatch" data-cust-color="' + c.color + '" data-day="' + id + '" aria-pressed="' + on + '" aria-label="' + c.name + '" style="background:' + c.color + '">' + (on ? "✓" : "") + "</button>";
+      }).join("") + "</div></div>");
+      parts.push('<div class="browse-edit-actions cust-day-actions"><button type="button" data-cust-move="-1" data-day="' + id + '"' + (idx <= 0 ? " disabled" : "") + '>Move up</button><button type="button" data-cust-move="1" data-day="' + id + '"' + (idx >= last ? " disabled" : "") + '>Move down</button><button type="button" class="danger" data-cust-remove-day="' + id + '">Remove day</button></div>');
+      if (customRemoveConfirm === id) {
+        parts.push('<div class="browse-edit-confirm"><p>Remove ' + escapeHtml(meta.name) + "? Your logged history stays.</p>" +
+          '<div class="browse-edit-actions"><button type="button" data-cust-remove-cancel>Cancel</button><button type="button" class="danger" data-cust-remove-confirm="' + id + '">Remove</button></div></div>');
+      }
+      if (customNote && customNoteDay === id) parts.push('<p class="browse-add-error">' + escapeHtml(customNote) + "</p>");
+      if (!(ROUTINE[id] || []).length) parts.push('<p class="cust-empty">Add at least one exercise. A day with none is left out of your week.</p>');
+      parts.push("</div>");
+      return parts.join("");
+    }
+
+    function customSectionToolsHtml(editing, current) {
+      if (editing) {
+        const full = CUSTOM_PROGRAM.days.length >= CUSTOM_DAY_LIMIT;
+        return '<div class="cust-section-tools"><button type="button" class="browse-add-btn" data-cust-add-day' + (full ? " disabled" : "") + '>+ Add day' + (full ? " (7 is the most)" : "") + '</button><button type="button" class="browse-edit-toggle" data-cust-done aria-pressed="true">Done</button></div>';
+      }
+      return '<div class="cust-section-tools"><button type="button" class="browse-edit-toggle" data-cust-edit aria-pressed="false">Edit custom days</button>' + (current ? "" : '<p class="cust-hint">Choose Custom in Settings &gt; Program to train these days.</p>') + "</div>";
+    }
+
+    function openCustomEditor() {
+      exercisesBrowseTab = "splits";
+      customEditing = true;
+      customRemoveConfirm = null;
+      customNote = "";
+      browseAddDay = null;
+      goExercisesBrowse();
+      const section = document.querySelector('#exercisesBrowseBody .browse-program[data-program="custom"]');
+      if (section) section.scrollIntoView({ block: "start" });
+    }
+
     function renderExercisesBrowseSplits() {
-      const ids = Object.keys(PROGRAMS);
+      const ids = Object.keys(PROGRAMS).filter(function (pid) { return pid !== "custom" || CUSTOM_PROGRAM.days.length > 0 || state.program === "custom"; });
       return ids.map(function (pid) {
         const prog = PROGRAMS[pid];
         const current = state.program === pid;
-        const days = (prog.days || []).map(function (dayKey) {
+        const editing = pid === "custom" && customEditing;
+        const dayList = pid === "custom" ? (editing ? CUSTOM_PROGRAM.days : customActiveDays()) : (prog.days || []);
+        const days = dayList.map(function (dayKey) {
           const meta = DAY_META[dayKey] || { name: dayKey, color: "var(--card)" };
           const exercises = exercisesForMode(dayKey, "full", true);
           const items = exercises.map(function (ex) {
@@ -7776,7 +8109,7 @@
             const metaLine = eq.concat(scheme ? [scheme] : []).join(" · ");
             const attrs = 'data-browse-day="' + escapeHtml(dayKey) + '" data-browse-slot="' + escapeHtml(ex.id) + '"';
             let html = "<li>" + browseExerciseRowHtml(openId, shown.name, metaLine, attrs);
-            if (exercisesBrowseEditing) {
+            if (editing) {
               html += '<div class="browse-edit-actions">';
               html += '<button type="button" data-browse-swap="' + escapeHtml(ex.id) + '" data-day="' + escapeHtml(dayKey) + '">Swap</button>';
               html += '<button type="button" data-browse-scheme="' + escapeHtml(ex.id) + '" data-day="' + escapeHtml(dayKey) + '">Sets × reps</button>';
@@ -7793,19 +8126,20 @@
             return html + "</li>";
           }).join("");
           const color = meta.color ? " style=\"border-left: 4px solid " + meta.color + "\"" : "";
+          const head = editing ? customDayEditHtml(dayKey) : "";
           let tools = "";
-          if (exercisesBrowseEditing) {
+          if (editing) {
             if (browseResetConfirm && browseResetConfirm.kind === "day" && browseResetConfirm.id === dayKey) {
               tools += '<div class="browse-edit-confirm"><p>Restore the original exercises for ' + escapeHtml(meta.name) + "? Your logged history stays.</p>";
               tools += '<div class="browse-edit-actions"><button type="button" data-browse-reset-cancel>Cancel</button><button type="button" class="danger" data-browse-reset-day-confirm="' + escapeHtml(dayKey) + '">Reset to default</button></div></div>';
-            } else if (workoutIsCustomized(dayKey)) {
+            } else if (!isCustomDay(dayKey) && workoutIsCustomized(dayKey)) {
               tools += '<button type="button" class="browse-day-reset" data-browse-reset-day="' + escapeHtml(dayKey) + '">Reset to default</button>';
             }
             tools += browseAddDay === dayKey
               ? renderBrowseAddForm(dayKey)
               : '<button type="button" class="browse-add-btn" data-browse-add-open="' + escapeHtml(dayKey) + '">+ Add exercise</button>';
           }
-          return '<details class="browse-split" data-browse-workout="' + escapeHtml(dayKey) + '" open><summary' + color + ">" + escapeHtml(meta.name) + " <em>" + exercises.length + "</em></summary><ul class=\"browse-day\" style=\"margin:0 16px 12px;padding:0;list-style:none\">" + items + "</ul>" + tools + "</details>";
+          return '<details class="browse-split" data-browse-workout="' + escapeHtml(dayKey) + '" open><summary' + color + ">" + escapeHtml(meta.name) + " <em>" + exercises.length + "</em></summary>" + head + "<ul class=\"browse-day\" style=\"margin:0 16px 12px;padding:0;list-style:none\">" + items + "</ul>" + tools + "</details>";
         }).join("");
         let resetSplit = "";
         if (exercisesBrowseEditing && splitIsCustomized(pid)) {
@@ -7815,7 +8149,7 @@
             resetSplit = '<button type="button" class="browse-split-reset" data-browse-reset-split="' + escapeHtml(pid) + '">Reset ' + escapeHtml(prog.name) + " to default</button>";
           }
         }
-        return '<section class="browse-program"' + (current ? ' data-current="true"' : "") + '><h2 class="browse-program-title">' + escapeHtml(prog.name) + (current ? " <em>Current</em>" : "") + "</h2>" + days + resetSplit + "</section>";
+        return '<section class="browse-program" data-program="' + pid + '"' + (current ? ' data-current="true"' : "") + '><h2 class="browse-program-title">' + escapeHtml(prog.name) + (current ? " <em>Current</em>" : "") + "</h2>" + days + resetSplit + (pid === "custom" ? customSectionToolsHtml(editing, current) : "") + "</section>";
       }).join("");
     }
 
@@ -7853,11 +8187,13 @@
       const body = document.getElementById("exercisesBrowseBody");
       if (!body) return;
       const tab = exercisesBrowseTab === "library" ? "library" : "splits";
-      if (tab !== "splits") exercisesBrowseEditing = false;
+      if (tab !== "splits") { exercisesBrowseEditing = false; customEditing = false; }
       const note = document.getElementById("exercisesBrowseNote");
       if (note) {
         if (tab === "library") {
           note.textContent = "Every exercise in the app, grouped by muscle. This is a browse view — it doesn’t change your program.";
+        } else if (customEditing) {
+          note.textContent = "Editing your custom program. Name and colour each day, add or remove days, and change the lifts, sets and reps. Your logged history stays.";
         } else if (exercisesBrowseEditing) {
           note.textContent = "Editing changes your actual program. Tap an exercise to open its card. Use the buttons to swap, add, remove, or change sets and reps.";
         } else {
@@ -7879,6 +8215,7 @@
       const next = tab === "library" ? "library" : "splits";
       if (next === "library") {
         exercisesBrowseEditing = false;
+        customEditing = false;
         browseAddDay = null;
         browseAddError = "";
         browseRemoveConfirm = null;
@@ -12602,6 +12939,9 @@
       }, LONG_PRESS_MS);
     }
     // Program choice lives in Settings (v155); switching keeps Settings open so Workouts per week follows.
+    document.getElementById("customProgramBox").addEventListener("click", event => {
+      if (event.target.closest("#customEditBtn")) openCustomEditor();
+    });
     document.getElementById("programPicker").addEventListener("click", event => {
       const button = event.target.closest("[data-program]");
       if (button) setProgram(button.dataset.program, true);
@@ -13087,11 +13427,12 @@
       }
     });
     document.getElementById("exercisesBrowseBody").addEventListener("click", function (event) {
+      if (handleCustomClick(event)) return;
       const addPick = event.target.closest("[data-browse-add-pick]");
       if (addPick) { addLibraryExerciseToDay(addPick.getAttribute("data-day"), addPick.getAttribute("data-browse-add-pick")); return; }
-      if (event.target.closest("[data-browse-add-cancel]")) { browseAddDay = null; browseAddQuery = ""; browseAddError = ""; renderExercisesBrowse(); return; }
+      if (event.target.closest("[data-browse-add-cancel]")) { browseAddDay = null; browseAddQuery = ""; browseAddGroup = ""; browseAddError = ""; renderExercisesBrowse(); return; }
       const addOpen = event.target.closest("[data-browse-add-open]");
-      if (addOpen) { browseAddDay = addOpen.getAttribute("data-browse-add-open"); browseAddQuery = ""; browseAddError = ""; browseRemoveConfirm = null; browseResetConfirm = null; browseSchemeEdit = null; renderExercisesBrowse(); return; }
+      if (addOpen) { browseAddDay = addOpen.getAttribute("data-browse-add-open"); browseAddQuery = ""; browseAddGroup = ""; browseAddError = ""; browseRemoveConfirm = null; browseResetConfirm = null; browseSchemeEdit = null; renderExercisesBrowse(); return; }
       const swapBtn = event.target.closest("[data-browse-swap]");
       if (swapBtn) { openSwapPicker(swapBtn.getAttribute("data-browse-swap"), swapBtn.getAttribute("data-day")); return; }
       const schemeBtn = event.target.closest("[data-browse-scheme]");
@@ -13184,6 +13525,17 @@
       if (row) { openBrowseExercise(row.getAttribute("data-browse-ex"), row.getAttribute("data-browse-day"), row); }
     });
     document.getElementById("exercisesBrowseBody").addEventListener("input", function (event) {
+      const nameBox = event.target.closest("[data-cust-name]");
+      if (nameBox) {
+        const id = nameBox.getAttribute("data-cust-name");
+        const meta = CUSTOM_PROGRAM.meta[id];
+        if (meta) {
+          meta.name = cleanCustomName(nameBox.value) || "Day " + id.slice(2);
+          const summary = document.querySelector('#exercisesBrowseBody [data-browse-workout="' + id + '"] > summary');
+          if (summary && summary.firstChild) summary.firstChild.nodeValue = meta.name + " ";
+        }
+        return;
+      }
       const box = event.target.closest("[data-browse-add-query]");
       if (!box) return;
       browseAddQuery = box.value || "";
@@ -13195,6 +13547,16 @@
       form.outerHTML = renderBrowseAddForm(dayKey);
       const next = document.querySelector("[data-browse-add-query]");
       if (next) { next.focus(); try { next.setSelectionRange(hold, hold); } catch (error) {} }
+    });
+    document.getElementById("exercisesBrowseBody").addEventListener("change", function (event) {
+      const nameBox = event.target.closest("[data-cust-name]");
+      if (!nameBox) return;
+      const meta = CUSTOM_PROGRAM.meta[nameBox.getAttribute("data-cust-name")];
+      if (!meta) return;
+      meta.name = cleanCustomName(nameBox.value) || "Day " + nameBox.getAttribute("data-cust-name").slice(2);
+      nameBox.value = meta.name;
+      saveState();
+      render();
     });
     function bindBrowseExOverlay() {
       const overlay = document.getElementById("browseExOverlay");
@@ -13807,6 +14169,7 @@
         const id = program.getAttribute("data-ob-program");
         if (!Object.hasOwn(PROGRAMS, id)) return;
         if (obDraft.program !== id) {
+          if (id === "custom") seedCustomProgram("ppl");
           obDraft.program = id;
           obDraft.days = DEFAULT_DAYS_PER_WEEK[id];
         }
