@@ -1199,6 +1199,9 @@
     body[data-theme="light"] .extra-tile[data-extra="achievements"] .extra-icon { color: #805200; background: #fff0c7; border-color: #e6c56a; }
     .extra-tile[data-extra="exercises"] .extra-icon { color: #5dcf6e; background: #102418; border-color: #1e3c28; }
     body[data-theme="light"] .extra-tile[data-extra="exercises"] .extra-icon { color: #0f6b2e; background: #e4f7e8; border-color: #8ed49a; }
+    .browse-program { margin: 0 0 22px; }
+    .browse-program-title { margin: 0 0 10px; font-size: 16px; font-weight: 800; background: none; border: 0; padding: 0; }
+    .browse-program-title em { font-style: normal; font-size: 12px; font-weight: 700; color: var(--mute); margin-left: 8px; }
     .browse-split { margin: 0 0 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--card-2); overflow: hidden; }
     .browse-split > summary { list-style: none; cursor: pointer; padding: 14px 16px; font-size: 16px; font-weight: 800; touch-action: manipulation; }
     .browse-split > summary::-webkit-details-marker { display: none; }
@@ -1247,8 +1250,11 @@
       background: var(--card); color: var(--text); font: inherit; font-size: 13px; font-weight: 700;
       touch-action: manipulation; white-space: nowrap;
     }
-    .browse-split-reset { margin: 0 12px 12px; }
-    .browse-add-btn { margin: 8px 0 4px; }
+    .browse-split-reset { margin: 4px 0 0; }
+    .browse-add-btn { margin: 8px 16px 12px; }
+    .browse-split > .browse-day-reset { margin: 0 16px 8px; }
+    .browse-split > .browse-add-form,
+    .browse-split > .browse-edit-confirm { margin: 0 16px 12px; }
     .browse-edit-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 0 10px; }
     .browse-edit-actions button {
       min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line);
@@ -1275,7 +1281,11 @@
     .browse-ex-meta, .browse-ex-last { margin: 0 0 12px; color: var(--mute); font-size: 14px; font-weight: 700; }
     .browse-ex-best { margin: 0 0 4px; font-size: 13px; font-weight: 700; color: var(--mute); }
     .browse-ex-best-val { margin: 0 0 14px; font-size: 22px; font-weight: 800; }
-    #browseExOverlay .settings-panel { max-height: calc(100dvh - 32px - var(--sat) - var(--nav-height) - var(--sab)); overflow-y: auto; }
+    #browseExOverlay .settings-panel { max-height: calc(100dvh - 32px - var(--sat) - var(--nav-height) - var(--sab)); overflow-y: auto; background: var(--bg); }
+    #browseExOverlay .settings-head h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+    #browseExOverlay .exercise-row { margin: 0; }
+    #browseExOverlay .exercise-card { margin: 0; }
+    #browseExOverlay .exercise-btn { cursor: default; }
     .ach-screen .history-note { margin-top: 8px; }
     .ach-group { margin: 18px 0 8px; }
     .ach-group h2 { margin: 0 0 10px; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--mute); }
@@ -5463,7 +5473,7 @@
     function cardMuscleCredit(exercise) {
       const id = exercise && exercise.id;
       const fig = (id && FIGURE_CREDIT[id]) || null;
-      let primary = (fig && fig.primary) || (exercise && EXERCISE_MUSCLE[id]) || "";
+      let primary = (fig && fig.primary) || (exercise && EXERCISE_MUSCLE[id]) || (exercise && exercise.muscleGroup) || "";
       const credit = {};
       const base = fig || MUSCLE_CREDIT[id];
       if (base) {
@@ -6852,23 +6862,33 @@
 
     function resolveBrowseExercise(id) {
       if (!id) return null;
-      if (EXERCISES[id]) return Object.assign({}, EXERCISES[id]);
-      if (CUSTOM_EXERCISES[id]) return Object.assign({}, CUSTOM_EXERCISES[id]);
-      if (ADDED_EXERCISES[id]) return Object.assign({}, ADDED_EXERCISES[id]);
       const item = findLibraryItem(id);
-      if (!item) return null;
-      const slot = item.slotId && EXERCISES[item.slotId] ? EXERCISES[item.slotId] : null;
-      return {
-        id: item.id,
-        name: item.name,
-        setsFull: item.setsFull || (slot && slot.setsFull) || 3,
-        setsShort: item.setsShort || (slot && slot.setsShort) || 2,
-        minReps: item.minReps || (slot && slot.minReps) || 8,
-        maxReps: item.maxReps || (slot && slot.maxReps) || 12,
-        equipment: item.equipment || "",
-        bodyweight: item.equipment === "bodyweight",
-        tip: (slot && slot.tip) || ""
-      };
+      let ex = null;
+      if (EXERCISES[id]) ex = Object.assign({}, EXERCISES[id]);
+      else if (CUSTOM_EXERCISES[id]) ex = Object.assign({}, CUSTOM_EXERCISES[id]);
+      else if (ADDED_EXERCISES[id]) ex = Object.assign({}, ADDED_EXERCISES[id]);
+      else if (item) {
+        const slot = item.slotId && EXERCISES[item.slotId] ? EXERCISES[item.slotId] : null;
+        ex = {
+          id: item.id,
+          name: item.name,
+          setsFull: item.setsFull || (slot && slot.setsFull) || 3,
+          setsShort: item.setsShort || (slot && slot.setsShort) || 2,
+          minReps: item.minReps || (slot && slot.minReps) || 8,
+          maxReps: item.maxReps || (slot && slot.maxReps) || 12,
+          equipment: item.equipment || "",
+          bodyweight: item.equipment === "bodyweight",
+          tip: (slot && slot.tip) || ""
+        };
+      }
+      if (!ex) return null;
+      if (item) {
+        if (item.name) ex.name = item.name;
+        if (item.group) ex.muscleGroup = item.group;
+      }
+      if (!ex.muscleGroup) ex.muscleGroup = EXERCISE_MUSCLE[ex.id] || inferLibraryGroup(ex.name) || "";
+      if (!ex.variantId) ex.variantId = ex.id;
+      return ex;
     }
 
     function browseEntryFromSession(session, id) {
@@ -6889,41 +6909,61 @@
       }).sort(function (a, b) { return a.date.localeCompare(b.date); });
     }
 
-    function renderBrowseSessionHistory(exercise) {
-      const all = browseExerciseSessions(exercise.id);
-      let html = '<section class="session-history" aria-label="Exercise history"><h3>Recent sessions</h3><p class="history-note">Saved sessions for this exercise, newest first.</p>';
-      if (!all.length) return html + '<p class="history-note">No sessions yet.</p></section>';
-      html += '<ul class="history-list">';
-      all.slice().reverse().slice(0, 10).forEach(function (session) {
-        const found = browseEntryFromSession(session, exercise.id);
-        if (!found) return;
-        html += '<li><time datetime="' + session.date + '">' + displaySessionDate(session.date) + '</time> · ' + escapeHtml(progressSummary(found.entry.sets)) + "</li>";
-      });
-      return html + "</ul>" + (all.length > 10 ? '<p class="history-note">Older sessions are kept in Export logs.</p>' : "") + "</section>";
+    function browseLastPerformanceInfo(exercise) {
+      const today = fileStamp(new Date());
+      const previous = browseExerciseSessions(exercise.id).filter(function (session) { return session.date !== today; });
+      const last = previous.length ? previous[previous.length - 1] : null;
+      if (!last) return { empty: true };
+      const found = browseEntryFromSession(last, exercise.id);
+      if (!found || !found.entry) return { empty: true };
+      return {
+        empty: false,
+        load: setsLoadText(found.entry.sets, "bodyweight"),
+        date: displaySessionDate(last.date, false),
+        rows: found.entry.sets
+      };
+    }
+
+    function browseNextSessionHint(exercise, rows) {
+      rows = rows || [];
+      const count = Number(exercise.setsFull) || visibleSets(exercise) || 3;
+      if (usesRepProgression(exercise)) {
+        const stored = state.repTargets && state.repTargets[exercise.id] && Number(state.repTargets[exercise.id].target);
+        const target = Number.isFinite(stored) ? stored : exercise.minReps;
+        if (rows.some(setHasReps) && hitRepTarget(exercise, rows, target, count)) {
+          if (target >= exercise.maxReps) return "Stay at " + target + " reps";
+          return (target + 1) + " reps (add 1 rep)";
+        }
+        return "Work toward " + target + " reps";
+      }
+      if (rows.some(setHasReps) && anySetAtTop(exercise, rows, count)) {
+        const next = suggestedNextWeight(exercise, rows);
+        if (next) {
+          const step = formatWeightNumber(weightIncrementDisplay(exercise), weightUnitLabel());
+          return next + " " + weightUnitLabel() + " (add " + step + " " + weightUnitLabel() + ")";
+        }
+        return "Add the smallest increment of weight";
+      }
+      if (exercise.maxReps) return "Work toward " + exercise.maxReps + " reps";
+      return "";
     }
 
     function renderBrowseExerciseCard(exercise) {
-      const parts = [];
-      const eq = libraryEquipmentOf(exercise.name, BASE_EQUIPMENT[exercise.id] || exercise.equipment || "");
-      const scheme = librarySchemeOf(exercise.setsFull, exercise.minReps, exercise.maxReps);
-      const meta = eq.concat(scheme ? [scheme] : []).join(" · ");
-      if (meta) parts.push('<p class="browse-ex-meta">' + escapeHtml(meta) + "</p>");
-      if (exercise.tip) parts.push('<p class="warmup-note exercise-tip">' + escapeHtml(exercise.tip) + "</p>");
-      const sessions = browseExerciseSessions(exercise.id);
-      if (sessions.length) {
-        const last = sessions[sessions.length - 1];
-        const found = browseEntryFromSession(last, exercise.id);
-        const rows = found && found.entry ? found.entry.sets : [];
-        parts.push('<p class="browse-ex-last">Last time: ' + escapeHtml(setsLoadText(rows, "bodyweight")) + " (" + displaySessionDate(last.date, false) + ")</p>");
-        const best = found ? bestSetOf(found.entry, exercise) : null;
-        if (best) {
-          const bestTxt = best.kg > 0 ? formatWeightWithUnit(best.kg) + " × " + best.reps : best.reps + " reps";
-          parts.push('<p class="browse-ex-best">Best set</p><p class="browse-ex-best-val">' + escapeHtml(bestTxt) + "</p>");
-        }
-      } else {
-        parts.push('<p class="browse-ex-last">Last time: none yet</p>');
-      }
-      parts.push(renderBrowseSessionHistory(exercise));
+      const last = browseLastPerformanceInfo(exercise);
+      const hint = browseNextSessionHint(exercise, last.rows || []);
+      const shown = Number(exercise.setsFull) || visibleSets(exercise) || 3;
+      const parts = ['<div class="exercise-row browse-ex-row"><div class="exercise-card">'];
+      parts.push('<div class="ex-card-top"><span class="ex-badge-spacer"></span><div class="ex-card-actions">' + previewButton(exercise) + "</div></div>");
+      parts.push('<div class="exercise-btn">');
+      parts.push('<div class="ex-card-body"><div class="ex-card-copy">');
+      parts.push("<h2>" + escapeHtml(exercise.name) + "</h2>");
+      parts.push('<p class="scheme">' + shown + " sets × " + exercise.minReps + "–" + exercise.maxReps + " reps</p>");
+      if (last.empty) parts.push('<p class="ex-last-empty">No previous session</p>');
+      else parts.push('<div class="ex-last"><span class="ex-last-chip">' + escapeHtml(last.load) + '</span><span class="ex-last-date">' + escapeHtml(last.date) + "</span></div>");
+      if (hint) parts.push('<p class="ex-hint next-session">' + escapeHtml(hint) + "</p>");
+      parts.push("</div>");
+      parts.push(muscleFigureHtml(exercise));
+      parts.push("</div></div></div></div>");
       return parts.join("");
     }
 
@@ -7027,33 +7067,29 @@
             return html + "</li>";
           }).join("");
           const color = meta.color ? " style=\"border-left: 4px solid " + meta.color + "\"" : "";
-          let head = "<h3>" + escapeHtml(meta.name) + "</h3>";
+          let tools = "";
           if (exercisesBrowseEditing) {
-            head = '<div class="browse-day-head"><h3>' + escapeHtml(meta.name) + "</h3>";
-            if (workoutIsCustomized(dayKey)) head += '<button type="button" class="browse-day-reset" data-browse-reset-day="' + escapeHtml(dayKey) + '">Reset to default</button>';
-            head += "</div>";
             if (browseResetConfirm && browseResetConfirm.kind === "day" && browseResetConfirm.id === dayKey) {
-              head += '<div class="browse-edit-confirm"><p>Restore the original exercises for ' + escapeHtml(meta.name) + "? Your logged history stays.</p>";
-              head += '<div class="browse-edit-actions"><button type="button" data-browse-reset-cancel>Cancel</button><button type="button" class="danger" data-browse-reset-day-confirm="' + escapeHtml(dayKey) + '">Reset to default</button></div></div>';
+              tools += '<div class="browse-edit-confirm"><p>Restore the original exercises for ' + escapeHtml(meta.name) + "? Your logged history stays.</p>";
+              tools += '<div class="browse-edit-actions"><button type="button" data-browse-reset-cancel>Cancel</button><button type="button" class="danger" data-browse-reset-day-confirm="' + escapeHtml(dayKey) + '">Reset to default</button></div></div>';
+            } else if (workoutIsCustomized(dayKey)) {
+              tools += '<button type="button" class="browse-day-reset" data-browse-reset-day="' + escapeHtml(dayKey) + '">Reset to default</button>';
             }
-          }
-          let extra = "";
-          if (exercisesBrowseEditing) {
-            extra = browseAddDay === dayKey
+            tools += browseAddDay === dayKey
               ? renderBrowseAddForm(dayKey)
               : '<button type="button" class="browse-add-btn" data-browse-add-open="' + escapeHtml(dayKey) + '">+ Add exercise</button>';
           }
-          return '<section class="browse-day summary-card"' + color + ">" + head + "<ul>" + items + "</ul>" + extra + "</section>";
+          return '<details class="browse-split" data-browse-workout="' + escapeHtml(dayKey) + '" open><summary' + color + ">" + escapeHtml(meta.name) + " <em>" + exercises.length + "</em></summary><ul class=\"browse-day\" style=\"margin:0 16px 12px;padding:0;list-style:none\">" + items + "</ul>" + tools + "</details>";
         }).join("");
         let resetSplit = "";
         if (exercisesBrowseEditing && splitIsCustomized(pid)) {
           if (browseResetConfirm && browseResetConfirm.kind === "split" && browseResetConfirm.id === pid) {
-            resetSplit = '<div class="browse-edit-confirm" style="margin:0 12px 12px"><p>Restore the original exercises for ' + escapeHtml(prog.name) + '? Your logged history stays.</p><div class="browse-edit-actions"><button type="button" data-browse-reset-cancel>Cancel</button><button type="button" class="danger" data-browse-reset-split-confirm="' + escapeHtml(pid) + '">Reset to default</button></div></div>';
+            resetSplit = '<div class="browse-edit-confirm"><p>Restore the original exercises for ' + escapeHtml(prog.name) + '? Your logged history stays.</p><div class="browse-edit-actions"><button type="button" data-browse-reset-cancel>Cancel</button><button type="button" class="danger" data-browse-reset-split-confirm="' + escapeHtml(pid) + '">Reset to default</button></div></div>';
           } else {
             resetSplit = '<button type="button" class="browse-split-reset" data-browse-reset-split="' + escapeHtml(pid) + '">Reset ' + escapeHtml(prog.name) + " to default</button>";
           }
         }
-        return '<details class="browse-split"' + (current ? " open" : "") + '><summary>' + escapeHtml(prog.name) + (current ? " <em>Current</em>" : "") + "</summary>" + days + resetSplit + "</details>";
+        return '<section class="browse-program"' + (current ? ' data-current="true"' : "") + '><h2 class="browse-program-title">' + escapeHtml(prog.name) + (current ? " <em>Current</em>" : "") + "</h2>" + days + resetSplit + "</section>";
       }).join("");
     }
 
