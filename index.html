@@ -3632,7 +3632,11 @@
     }
 
     function weightIncrement(exercise) {
-      return /dumbbell/i.test(exercise.name) ? 1 : 2.5;
+      const name = String((exercise && exercise.name) || "");
+      const variant = String((exercise && (exercise.variantId || exercise.id)) || "");
+      const eq = String((exercise && exercise.equipment) || "");
+      if (/dumbbell/i.test(name) || /dumbbell/i.test(variant) || eq === "dumbbells") return 1;
+      return 2.5;
     }
 
     function formatKg(value) {
@@ -3662,7 +3666,7 @@
     }
 
     function weightIncrementDisplay(exercise) {
-      if (usesLb()) return /dumbbell/i.test(exercise.name) ? 2.5 : 5;
+      if (usesLb()) return weightIncrement(exercise) === 1 ? 2.5 : 5;
       return weightIncrement(exercise);
     }
 
@@ -4831,7 +4835,8 @@
     }
 
     function muscleGroupFor(exerciseId) {
-      return EXERCISE_MUSCLE[exerciseId] || "";
+      const slotId = typeof slotIdOf === "function" ? slotIdOf(exerciseId) : exerciseId;
+      return EXERCISE_MUSCLE[exerciseId] || EXERCISE_MUSCLE[slotId] || "";
     }
 
     // Returns [{ muscle, quarters }] for one logged set; quarters are share × 4. Main muscle first.
@@ -5611,34 +5616,205 @@
       return group || "";
     }
 
+    function librarySlotIdOf(exercise) {
+      const id = exercise && exercise.id;
+      if (id && typeof findLibraryItem === "function") {
+        const item = findLibraryItem(id);
+        if (item && item.slotId && item.slotId !== id) return item.slotId;
+      }
+      if (exercise && exercise.slotId) return exercise.slotId;
+      return "";
+    }
+
+    function slotCreditFits(exercise, slotId) {
+      const name = String((exercise && exercise.name) || "").toLowerCase();
+      if (!slotId) return false;
+      if (/skull|pushdown|overhead.*exten/.test(name) && (slotId === "cgBench" || slotId === "bench")) return false;
+      return true;
+    }
+
+    function inferLibraryFigureCredit(exercise, primary) {
+      const name = String((exercise && exercise.name) || "").toLowerCase();
+      const group = primary || (exercise && exercise.muscleGroup) || "";
+      const out = {};
+      if (primary) out.primary = primary;
+
+      if (/face pull/.test(name)) {
+        return { primary: "rearDelts", rearDelts: 1, traps: 0.5 };
+      }
+      if (/front raise/.test(name)) {
+        return { primary: "frontDelts", frontDelts: 1, sideDelts: 0.25 };
+      }
+      if (/upright row/.test(name)) {
+        return { primary: "sideDelts", sideDelts: 1, traps: 0.5, frontDelts: 0.25 };
+      }
+      if (/(pec deck|flye)/.test(name) && !/reverse/.test(name)) {
+        return { primary: "chest", chest: 1, shoulders: 0.5 };
+      }
+      if (/\bdips?\b/.test(name) && (group === "chest" || /chest/.test(name))) {
+        return { primary: "chest", chest: 1, triceps: 0.5, shoulders: 0.5 };
+      }
+      if (/straight-arm|straight arm/.test(name)) {
+        return { primary: "lats", lats: 1, upperBack: 0.5, rearDelts: 0.25 };
+      }
+      if (/pullover/.test(name)) {
+        return { primary: "lats", lats: 1, chest: 0.25, triceps: 0.25, upperBack: 0.25 };
+      }
+      if (/scapular/.test(name)) {
+        return { primary: "traps", traps: 1, upperBack: 0.25, lats: 0.25 };
+      }
+      if (/hip thrust/.test(name)) {
+        return { primary: "glutes", glutes: 1, hamstrings: 0.5 };
+      }
+      if (/glute bridge|bridge/.test(name) && /glute|bridge/.test(name)) {
+        return { primary: "glutes", glutes: 1, hamstrings: 0.25 };
+      }
+      if (/leg extension/.test(name)) {
+        return { primary: "quads", quads: 1 };
+      }
+      if (/nordic/.test(name)) {
+        return { primary: "hamstrings", hamstrings: 1, glutes: 0.25 };
+      }
+      if (/leg curl/.test(name)) {
+        return { primary: "hamstrings", hamstrings: 1 };
+      }
+      if (/\bdeadlift/.test(name) && !/romanian|stiff-leg/.test(name)) {
+        return { primary: "upperBack", upperBack: 1, hamstrings: 0.5, glutes: 0.5, traps: 0.25 };
+      }
+      if (/hammer curl|reverse .*curl/.test(name)) {
+        return { primary: "biceps", biceps: 1, forearms: 0.4 };
+      }
+      if (/\bcurl/.test(name) && !/leg curl/.test(name)) {
+        return { primary: "biceps", biceps: 1, forearms: 0.25 };
+      }
+      if (/neck/.test(name) && /exten/.test(name)) {
+        return { primary: "neck", neck: 1, traps: 0.25 };
+      }
+      if (/overhead/.test(name) && /exten|tricep/.test(name)) {
+        return { primary: "triceps", triceps: 1, shoulders: 0.25 };
+      }
+      if ((/pushdown|skull/.test(name) || (/tricep/.test(name) && !/\bdips?\b/.test(name))) && group === "triceps" && !/\bdips?\b/.test(name) && !/close-grip|diamond|press/.test(name)) {
+        return { primary: "triceps", triceps: 1 };
+      }
+      if (/plank|crunch|rollout|leg raise|knee raise|ab wheel/.test(name) || group === "abs") {
+        if (group === "abs" || /plank|crunch|rollout|leg raise|knee raise|ab wheel/.test(name)) {
+          return { primary: "abs", abs: 1, obliques: 0.5 };
+        }
+      }
+      if (/squat|lunge|step-up|leg press|hack/.test(name) || group === "quads") {
+        if (group === "quads" || /squat|lunge|step-up|leg press|hack/.test(name)) {
+          if (/leg extension/.test(name)) return { primary: "quads", quads: 1 };
+          const gShare = /full-depth|lunge|split squat|step-up/.test(name) ? 0.5 : 0.25;
+          return { primary: "quads", quads: 1, glutes: gShare, hamstrings: 0.25 };
+        }
+      }
+      if (/romanian|stiff-leg|\brdl\b|good morning|back extension/.test(name) || group === "hamstrings") {
+        if (group === "hamstrings" || /romanian|stiff-leg|\brdl\b|good morning|back extension/.test(name)) {
+          if (/leg curl/.test(name)) return { primary: "hamstrings", hamstrings: 1 };
+          return { primary: "hamstrings", hamstrings: 1, glutes: 0.5 };
+        }
+      }
+      if (/pull-?up|chin-?up|pulldown/.test(name) || group === "lats") {
+        if (group === "lats" || /pull-?up|chin-?up|pulldown/.test(name)) {
+          return { primary: "lats", lats: 1, biceps: 0.5, upperBack: 0.5, rearDelts: 0.25 };
+        }
+      }
+      if (/\brows?\b/.test(name) || group === "upperBack") {
+        if (group === "upperBack" || /\brows?\b/.test(name)) {
+          return { primary: "upperBack", upperBack: 1, lats: 0.5, rearDelts: 0.5, biceps: 0.5 };
+        }
+      }
+      if (/lateral|lean-away/.test(name) || (group === "shoulders" && /raise/.test(name))) {
+        return { primary: "sideDelts", sideDelts: 1, frontDelts: 0.25, rearDelts: 0.25, traps: 0.25 };
+      }
+      if (/overhead press|shoulder press|arnold|pike push|landmine/.test(name) || group === "shoulders") {
+        if (group === "shoulders" || /overhead press|shoulder press|arnold|pike push|landmine/.test(name)) {
+          return { primary: "frontDelts", frontDelts: 1, sideDelts: 0.5, triceps: 0.5 };
+        }
+      }
+      if (/rear delt|reverse pec|reverse snow/.test(name) || group === "rearDelts") {
+        if (group === "rearDelts" || /rear delt|reverse pec|reverse snow/.test(name)) {
+          return { primary: "rearDelts", rearDelts: 1, traps: 0.4 };
+        }
+      }
+      if (/bench|press|push-?up/.test(name) && (group === "chest" || /bench|chest|push-?up/.test(name))) {
+        return { primary: "chest", chest: 1, triceps: 0.5, shoulders: 0.5 };
+      }
+      if (/close-grip|diamond/.test(name) || (group === "triceps" && /press|dip/.test(name))) {
+        return { primary: "triceps", triceps: 1, chest: 0.5, shoulders: 0.5 };
+      }
+      if (primary) out[primary] = 1;
+      return out;
+    }
+
+    function applyFigureOverrides(credit, primary, sourceIds) {
+      let nextPrimary = primary;
+      (sourceIds || []).forEach(function (sid) {
+        if (!sid) return;
+        const ov = FIGURE_VARIANT_CREDIT[sid] || VARIANT_CREDIT[sid];
+        if (!ov) return;
+        if (ov.primary) {
+          nextPrimary = ov.primary;
+          credit[nextPrimary] = 1;
+        }
+        Object.keys(ov).forEach(function (key) {
+          if (key === "primary") return;
+          if (key === nextPrimary) return;
+          if (ov[key] === 0) delete credit[key];
+          else credit[key] = ov[key];
+        });
+      });
+      return nextPrimary;
+    }
+
     function cardMuscleCredit(exercise) {
       const id = exercise && exercise.id;
-      const fig = (id && FIGURE_CREDIT[id]) || null;
-      let primary = (fig && fig.primary) || exerciseMuscleGroup(exercise);
+      const slotId = librarySlotIdOf(exercise);
+      const variantId = exercise && exercise.variantId;
+      const fig = (id && FIGURE_CREDIT[id]) || (slotId && FIGURE_CREDIT[slotId]) || null;
+      let primary = (fig && fig.primary) || (id && EXERCISE_MUSCLE[id]) || (slotId && EXERCISE_MUSCLE[slotId]) || exerciseMuscleGroup(exercise);
       const credit = {};
-      const base = fig || MUSCLE_CREDIT[id];
+      const inherited = fig || MUSCLE_CREDIT[id] || (slotId && slotCreditFits(exercise, slotId) && MUSCLE_CREDIT[slotId]) || null;
+      const base = inherited || inferLibraryFigureCredit(exercise, primary);
       if (base) {
+        if (base.primary) primary = base.primary;
         Object.keys(base).forEach(function (key) {
           if (key === "primary") return;
           credit[key] = base[key];
         });
       }
-      if (primary) credit[primary] = 1;
-      const variantId = exercise && exercise.variantId;
-      const ov = (variantId && variantId !== id && (FIGURE_VARIANT_CREDIT[variantId] || VARIANT_CREDIT[variantId])) || null;
-      if (ov) {
-        if (ov.primary) {
-          primary = ov.primary;
-          credit[primary] = 1;
-        }
-        Object.keys(ov).forEach(function (key) {
-          if (key === "primary") return;
-          if (key === primary) return;
-          if (ov[key] === 0) delete credit[key];
-          else credit[key] = ov[key];
-        });
+      if (primary === "quads" && credit.glutes && credit.hamstrings == null && !/leg extension/i.test((exercise && exercise.name) || "")) {
+        credit.hamstrings = 0.25;
       }
+      if (primary) credit[primary] = 1;
+      primary = applyFigureOverrides(credit, primary, [id, variantId, slotId]);
+      if (primary) credit[primary] = 1;
       return { primary: primary, credit: credit };
+    }
+
+    function bestMuscleView(primary, exercise, credit) {
+      const preferred = cardMuscleView(primary, exercise);
+      const muscles = [];
+      if (primary) muscles.push(primary);
+      Object.keys(credit || {}).forEach(function (id) {
+        if (id === "primary" || id === primary) return;
+        if (Number(credit[id]) > 0 && muscles.indexOf(id) < 0) muscles.push(id);
+      });
+      function visibleCount(view) {
+        let n = 0;
+        for (let i = 0; i < muscles.length; i += 1) {
+          if (muscleGroupPath(view, muscles[i])) n += 1;
+        }
+        return n;
+      }
+      const preferredSecondaries = visibleCount(preferred) - (primary && muscleGroupPath(preferred, primary) ? 1 : 0);
+      if (preferredSecondaries > 0) return preferred;
+      let best = preferred, bestN = visibleCount(preferred);
+      ["front", "side", "back"].forEach(function (view) {
+        const n = visibleCount(view);
+        if (n > bestN) { best = view; bestN = n; }
+      });
+      return best || preferred || "front";
     }
 
     function muscleCropFor(view, primary) {
@@ -5679,7 +5855,7 @@
       const info = cardMuscleCredit(exercise);
       // Reuse the existing front/back/side figures. Unknown custom lifts get a
       // neutral full-body front figure with no muscle highlight.
-      const view = info.primary ? cardMuscleView(info.primary, exercise) : "front";
+      const view = info.primary ? bestMuscleView(info.primary, exercise, info.credit) : "front";
       const fig = MUSCLE_FIGURE[view] || MUSCLE_FIGURE.front;
       if (!fig) return "";
       const crop = info.primary ? muscleCropFor(view, info.primary) : [0, 0, (fig.target && fig.target[0]) || MUSCLE_FIGURE_SIZE.w, (fig.target && fig.target[1]) || MUSCLE_FIGURE_SIZE.h];
@@ -7732,8 +7908,53 @@
       return fileStamp(appNow());
     }
 
+    function liftKey(slotId, variant) {
+      return String(slotId) + "::" + String(variant || slotId);
+    }
+
+    function slotIdOf(key) {
+      const s = String(key || "");
+      const i = s.indexOf("::");
+      return i < 0 ? s : s.slice(0, i);
+    }
+
+    function variantOf(key) {
+      const s = String(key || "");
+      const i = s.indexOf("::");
+      return i < 0 ? s : s.slice(i + 2);
+    }
+
     function resolveExercise(session, id) {
-      return findExercise(session && session.day, id) || EXERCISES[id] || CUSTOM_EXERCISES[id] || { id: id, name: id, minReps: 8, maxReps: 12, setsFull: 3 };
+      const slotId = slotIdOf(id);
+      const entry = session && session.exercises && session.exercises[slotId];
+      const base = findExercise(session && session.day, slotId) || EXERCISES[slotId] || CUSTOM_EXERCISES[slotId] || ADDED_EXERCISES[slotId] || (typeof ensureLibraryExercise === "function" ? ensureLibraryExercise(slotId) : null) || { id: slotId, name: slotId, minReps: 8, maxReps: 12, setsFull: 3 };
+      const variant = entry ? entryVariant(entry, slotId) : variantOf(id);
+      const name = entry ? entryName(entry, session && session.day, slotId) : variantNameFor(session && session.day, slotId, variant);
+      const shown = Object.assign({}, base, { id: slotId, name: name || base.name || slotId, variantId: variant || slotId });
+      if (variant && variant !== slotId) {
+        const alt = alternativesFor(slotId).find(function (item) { return item.id === variant; });
+        if (alt) {
+          if (alt.name) shown.name = name || alt.name;
+          if (alt.setsFull != null) shown.setsFull = alt.setsFull;
+          if (alt.setsShort != null) shown.setsShort = alt.setsShort;
+          if (alt.minReps != null) shown.minReps = alt.minReps;
+          if (alt.maxReps != null) shown.maxReps = alt.maxReps;
+        } else if (typeof ensureLibraryExercise === "function") {
+          const lib = ensureLibraryExercise(variant);
+          if (lib) {
+            if (lib.name && !name) shown.name = lib.name;
+            if (lib.setsFull != null) shown.setsFull = lib.setsFull;
+            if (lib.setsShort != null) shown.setsShort = lib.setsShort;
+            if (lib.minReps != null) shown.minReps = lib.minReps;
+            if (lib.maxReps != null) shown.maxReps = lib.maxReps;
+          }
+        }
+        const eqId = BASE_EQUIPMENT[variant] || BASE_EQUIPMENT[slotId] || shown.equipment || "";
+        if (eqId) shown.equipment = eqId;
+      }
+      const ov = state.schemeOverrides && (state.schemeOverrides[variant] || state.schemeOverrides[slotId]);
+      if (ov) Object.assign(shown, ov);
+      return shown;
     }
 
     function loggedSets(entry) {
@@ -7810,14 +8031,16 @@
     }
 
     function sessionTopOfRange(session, id) {
-      const entry = session.exercises && session.exercises[id];
+      const slotId = slotIdOf(id);
+      const entry = session.exercises && session.exercises[slotId];
       const ex = resolveExercise(session, id);
       if (!entry || !ex || !ex.maxReps) return false;
       return topOfRange(ex, entry.sets, entrySetCount(entry));
     }
 
     function sessionReadyToAddWeight(session, id) {
-      const entry = session.exercises && session.exercises[id];
+      const slotId = slotIdOf(id);
+      const entry = session.exercises && session.exercises[slotId];
       const ex = resolveExercise(session, id);
       if (!entry || !ex) return false;
       return sessionSetsReadyToAddWeight(ex, entry.sets, entrySetCount(entry));
@@ -7831,8 +8054,9 @@
     // A lighter high-rep set never counts as moving forward.
     function sessionMovedForward(prevSess, lastSess, id) {
       if (!prevSess || !lastSess || !prevSess.exercises || !lastSess.exercises) return null;
-      const lastEntry = lastSess.exercises[id];
-      const prevEntry = prevSess.exercises[id];
+      const slotId = slotIdOf(id);
+      const lastEntry = lastSess.exercises[slotId];
+      const prevEntry = prevSess.exercises[slotId];
       if (!lastEntry || !prevEntry) return null;
       const lastEx = resolveExercise(lastSess, id);
       const prevEx = resolveExercise(prevSess, id);
@@ -7852,16 +8076,22 @@
     }
 
     function allExerciseSessions(id) {
+      const slotId = slotIdOf(id);
+      const variant = variantOf(id);
       return (state.sessions || []).filter(function (s) {
-        return s.exercises && s.exercises[id] && loggedSets(s.exercises[id]).length;
+        const entry = s.exercises && s.exercises[slotId];
+        return !!(entry && loggedSets(entry).length && entryVariant(entry, slotId) === variant);
       }).sort(function (a, b) { return a.date.localeCompare(b.date); });
     }
 
     function uniqueExerciseIds() {
       const ids = [];
       (state.sessions || []).forEach(function (s) {
-        Object.keys(s.exercises || {}).forEach(function (id) {
-          if (ids.indexOf(id) < 0 && loggedSets(s.exercises[id]).length) ids.push(id);
+        Object.keys(s.exercises || {}).forEach(function (slotId) {
+          const entry = s.exercises[slotId];
+          if (!loggedSets(entry).length) return;
+          const key = liftKey(slotId, entryVariant(entry, slotId));
+          if (ids.indexOf(key) < 0) ids.push(key);
         });
       });
       return ids;
@@ -7879,8 +8109,10 @@
       const idx = all.indexOf(last);
       const prev = idx > 0 ? all[idx - 1] : null;
       const ex = resolveExercise(last, id);
-      const lastKg = heaviestKgOf(last.exercises[id], ex);
-      const prevKg = prev ? heaviestKgOf(prev.exercises[id], resolveExercise(prev, id)) : null;
+      const lastEntry = last.exercises[slotIdOf(id)];
+      const lastKg = heaviestKgOf(lastEntry, ex);
+      const prevEntry = prev ? prev.exercises[slotIdOf(id)] : null;
+      const prevKg = prev ? heaviestKgOf(prevEntry, resolveExercise(prev, id)) : null;
       const moved = prev ? sessionMovedForward(prev, last, id) : null;
       let dir = "same";
       let delta = 0;
@@ -7890,8 +8122,8 @@
         delta = moved.delta;
         moveKind = moved.kind;
       } else if (prev) {
-        const lastBest = bestSetOf(last.exercises[id], ex);
-        const prevBest = bestSetOf(prev.exercises[id], resolveExercise(prev, id));
+        const lastBest = bestSetOf(lastEntry, ex);
+        const prevBest = bestSetOf(prevEntry, resolveExercise(prev, id));
         if (prevKg != null && lastKg < prevKg - 0.049) {
           dir = "down";
           delta = prevKg - lastKg;
@@ -7901,8 +8133,8 @@
           delta = prevBest.reps - lastBest.reps;
           moveKind = "reps";
         } else if (prevKg != null && Math.abs(lastKg - prevKg) <= 0.049) {
-          const lastAt = repsAtHeaviest(last.exercises[id], ex, lastKg);
-          const prevAt = repsAtHeaviest(prev.exercises[id], resolveExercise(prev, id), prevKg);
+          const lastAt = repsAtHeaviest(lastEntry, ex, lastKg);
+          const prevAt = repsAtHeaviest(prevEntry, resolveExercise(prev, id), prevKg);
           if (lastAt < prevAt) {
             dir = "down";
             delta = prevAt - lastAt;
@@ -7910,7 +8142,7 @@
           }
         }
       }
-      const sets = loggedSets(last.exercises[id]);
+      const sets = loggedSets(lastEntry);
       const reps = sets.reduce(function (n, row) { return n + (Number(row.reps) || 0); }, 0);
       return {
         last: last,
@@ -7923,7 +8155,7 @@
         top: sessionReadyToAddWeight(last, id),
         sets: sets.length,
         reps: reps,
-        best: bestSetOf(last.exercises[id], ex)
+        best: bestSetOf(lastEntry, ex)
       };
     }
 
@@ -7941,7 +8173,7 @@
       };
       all.forEach(function (s) {
         const ex = resolveExercise(s, id);
-        const entry = s.exercises[id];
+        const entry = s.exercises[slotIdOf(id)];
         loggedSets(entry).forEach(function (row) {
           const kg = setKg(row, ex, entry.variant);
           const reps = Number(row.reps);
@@ -8040,7 +8272,7 @@
         if (!all.length) return;
         const last = all[all.length - 1];
         const ex = resolveExercise(last, id);
-        const entry = last.exercises[id];
+        const entry = last.exercises[slotIdOf(id)];
         const sets = loggedSets(entry);
         if (!sets.length || !ex.maxReps) return;
         if (sessionReadyToAddWeight(last, id)) {
@@ -8080,8 +8312,8 @@
         const last = all[all.length - 1];
         if (sessionReadyToAddWeight(last, id)) return;
         const ex = resolveExercise(last, id);
-        const lastKg = heaviestKgOf(last.exercises[id], ex);
-        const lastBest = bestSetOf(last.exercises[id], ex);
+        const lastKg = heaviestKgOf(last.exercises[slotIdOf(id)], ex);
+        const lastBest = bestSetOf(last.exercises[slotIdOf(id)], ex);
         // Walk back while there was no forward movement (weight, reps, or a better set).
         let i = all.length - 1;
         while (i > 0) {
