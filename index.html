@@ -5539,10 +5539,34 @@
       return MUSCLE_BACK_VIEW[muscleId] ? "back" : "front";
     }
 
+    function exerciseMuscleGroup(exercise) {
+      if (!exercise) return "";
+      const id = exercise.id;
+      const fig = (id && FIGURE_CREDIT[id]) || null;
+      const alias = { back: "upperBack", core: "abs" };
+      let group = (fig && fig.primary) || (id && EXERCISE_MUSCLE[id]) || exercise.muscleGroup || "";
+      if (alias[group]) group = alias[group];
+      if (group === "other") group = "";
+      if (!group) group = inferLibraryGroup(exercise.name) || "";
+      if (!group && id && typeof findLibraryItem === "function") {
+        const item = findLibraryItem(id);
+        if (item) {
+          let fromLib = item.group || "";
+          if (alias[fromLib]) fromLib = alias[fromLib];
+          if (fromLib && fromLib !== "other") group = fromLib;
+          if (!group && item.slotId && EXERCISE_MUSCLE[item.slotId]) group = EXERCISE_MUSCLE[item.slotId];
+          if (!group) group = inferLibraryGroup(item.name) || "";
+        }
+      }
+      if (alias[group]) group = alias[group];
+      if (group === "other") group = "";
+      return group || "";
+    }
+
     function cardMuscleCredit(exercise) {
       const id = exercise && exercise.id;
       const fig = (id && FIGURE_CREDIT[id]) || null;
-      let primary = (fig && fig.primary) || (exercise && EXERCISE_MUSCLE[id]) || (exercise && exercise.muscleGroup) || "";
+      let primary = (fig && fig.primary) || exerciseMuscleGroup(exercise);
       const credit = {};
       const base = fig || MUSCLE_CREDIT[id];
       if (base) {
@@ -5605,11 +5629,12 @@
     }
     function muscleFigureHtml(exercise) {
       const info = cardMuscleCredit(exercise);
-      if (!info.primary) return "";
-      const view = cardMuscleView(info.primary, exercise);
-      const fig = MUSCLE_FIGURE[view];
+      // Reuse the existing front/back/side figures. Unknown custom lifts get a
+      // neutral full-body front figure with no muscle highlight.
+      const view = info.primary ? cardMuscleView(info.primary, exercise) : "front";
+      const fig = MUSCLE_FIGURE[view] || MUSCLE_FIGURE.front;
       if (!fig) return "";
-      const crop = muscleCropFor(view, info.primary);
+      const crop = info.primary ? muscleCropFor(view, info.primary) : [0, 0, (fig.target && fig.target[0]) || MUSCLE_FIGURE_SIZE.w, (fig.target && fig.target[1]) || MUSCLE_FIGURE_SIZE.h];
       const vx = crop[0], vy = crop[1], vw = crop[2], vh = crop[3];
       const fid = "mf" + (++muscleFigSeq);
       const body = fig.body;
@@ -5646,7 +5671,7 @@
           secondary += '<path class="ex-muscle-hit secondary" d="' + d + '"/>';
         }
       });
-      return '<span class="ex-muscle" data-muscle="' + info.primary + '" data-view="' + view + '" aria-hidden="true"><svg class="tron-fig" viewBox="' +
+      return '<span class="ex-muscle" data-muscle="' + (info.primary || "body") + '" data-view="' + view + '" aria-hidden="true"><svg class="tron-fig" viewBox="' +
         muscleNum(vx) + " " + muscleNum(vy) + " " + muscleNum(vw) + " " + muscleNum(vh) +
         '" preserveAspectRatio="xMidYMid slice" focusable="false">' +
         "<defs>" +
@@ -6822,9 +6847,11 @@
 
     function ensureLibraryExercise(id) {
       if (!id) return null;
-      if (EXERCISES[id]) return EXERCISES[id];
-      if (CUSTOM_EXERCISES[id]) return CUSTOM_EXERCISES[id];
-      if (ADDED_EXERCISES[id]) return ADDED_EXERCISES[id];
+      const existing = EXERCISES[id] || CUSTOM_EXERCISES[id] || ADDED_EXERCISES[id] || null;
+      if (existing) {
+        if (!existing.muscleGroup) existing.muscleGroup = exerciseMuscleGroup(existing);
+        return existing;
+      }
       const item = findLibraryItem(id);
       if (!item || !item.id) return null;
       if (item.slotId && EXERCISES[item.slotId] && item.id === item.slotId) return EXERCISES[item.slotId];
@@ -6848,7 +6875,9 @@
       if (!state.addedExercises) state.addedExercises = {};
       state.addedExercises[ex.id] = ex;
       applyAddedExercises(state.addedExercises);
-      return EXERCISES[ex.id] || ex;
+      const ready = EXERCISES[ex.id] || ex;
+      if (ready && !ready.muscleGroup) ready.muscleGroup = exerciseMuscleGroup(ready);
+      return ready;
     }
 
     function workoutSlotSwapped(dayKey) {
