@@ -1210,6 +1210,13 @@
     .browse-day ul { list-style: none; margin: 0; padding: 0; }
     .browse-day li { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
     .browse-day li span:last-child { color: var(--mute); font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 700; }
+    #exercisesBrowseTabs { margin: 12px 0 16px; }
+    .browse-lib-search { width: 100%; min-height: 48px; margin: 0 0 14px; padding: 0 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--card-2); color: var(--text); font-size: 16px; font-weight: 700; box-sizing: border-box; }
+    .browse-lib-search::placeholder { color: var(--mute); font-weight: 700; }
+    .browse-lib-item { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 0; border-top: 1px solid var(--line); }
+    .browse-lib-item strong { font-size: 14px; font-weight: 800; }
+    .browse-lib-item em { font-style: normal; font-size: 12px; font-weight: 700; color: var(--mute); }
+    .browse-lib-empty { margin: 8px 0 16px; color: var(--mute); font-weight: 700; }
     .ach-screen .history-note { margin-top: 8px; }
     .ach-group { margin: 18px 0 8px; }
     .ach-group h2 { margin: 0 0 10px; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--mute); }
@@ -1714,8 +1721,15 @@
     <header>
       <p class="eyebrow">Your training</p>
       <h1>Exercises</h1>
-      <p class="history-note">Every split and workout, with sets and reps. This is a browse view — it doesn’t change your program.</p>
+      <p class="history-note" id="exercisesBrowseNote">Every split and workout, with sets and reps. This is a browse view — it doesn’t change your program.</p>
+      <div class="breath-mode" id="exercisesBrowseTabs" role="group" aria-label="Exercises view">
+        <button type="button" id="exercisesTabSplits" data-browse-tab="splits" aria-pressed="true">Splits</button>
+        <button type="button" id="exercisesTabLibrary" data-browse-tab="library" aria-pressed="false">Library</button>
+      </div>
     </header>
+    <div id="exercisesLibrarySearchWrap" hidden>
+      <input type="search" class="browse-lib-search" id="exercisesLibrarySearch" placeholder="Search exercises" autocomplete="off" enterkeyhint="search" aria-label="Search exercises">
+    </div>
     <div id="exercisesBrowseBody"></div>
   </main>
   <main id="summaryScreen" class="wrap summary-screen" hidden>
@@ -6351,6 +6365,9 @@
       window.scrollTo(0, 0);
     }
 
+    let exercisesBrowseTab = "splits";
+    let exercisesLibraryQuery = "";
+
     function goExercisesBrowse() {
       rememberOnLeave();
       cancelLongPress();
@@ -6360,11 +6377,205 @@
       window.scrollTo(0, 0);
     }
 
-    function renderExercisesBrowse() {
-      const body = document.getElementById("exercisesBrowseBody");
-      if (!body) return;
+    function libraryNameKey(name) {
+      return String(name || "").toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9]+/g, " ").trim().replace(/s\b/g, "");
+    }
+
+    function inferLibraryGroup(name) {
+      const n = String(name || "").toLowerCase();
+      if (/neck/.test(n)) return "neck";
+      if (/calf/.test(n)) return "calves";
+      if (/\b(ab wheel|plank|crunch|rollout)\b/.test(n) || /leg raise|knee raise/.test(n)) return "abs";
+      if (/glute|hip thrust|bridge/.test(n)) return "glutes";
+      if (/hamstring|romanian|stiff-leg|sldl|\brdl\b|leg curl|good morning|nordic|back extension/.test(n)) return "hamstrings";
+      if (/squat|leg press|hack|lunge|leg extension|step-up/.test(n)) return "quads";
+      if (/chin-?up/.test(n) || (/\bcurl/.test(n) && !/leg curl/.test(n))) return "biceps";
+      if (/tricep|skull|pushdown|overhead.*extension|diamond push|bench dip|close-grip/.test(n)) return "triceps";
+      if (/rear delt|face pull|reverse pec|reverse snow/.test(n)) return "rearDelts";
+      if (/shrug|scapular/.test(n)) return "traps";
+      if (/pull-?up|pulldown|straight-arm|\blat\b|pullover/.test(n)) return "lats";
+      if (/deadlift/.test(n) && !/romanian|stiff-leg/.test(n)) return "upperBack";
+      if (/\brows?\b/.test(n)) return "upperBack";
+      if (/shoulder|overhead press|lateral|front raise|upright|arnold|pike push|landmine/.test(n)) return "shoulders";
+      if (/bench|chest|pec|flye|push-?up|\bdips?\b/.test(n)) return "chest";
+      return "";
+    }
+
+    function librarySchemeOf(setsFull, minReps, maxReps) {
+      const sets = Number(setsFull) || 0;
+      let reps = "";
+      if (minReps && maxReps) reps = minReps === maxReps ? String(minReps) : (minReps + "–" + maxReps);
+      if (sets) return sets + " × " + (reps || "reps");
+      return reps || "";
+    }
+
+    function libraryEquipmentOf(name, equipment) {
+      let type = equipment || "";
+      if (!type) {
+        const n = String(name || "").toLowerCase();
+        if (/machine|cable|pec deck|leg press|hack squat|smith|lat pulldown/.test(n)) type = "machine";
+        else if (/dumbbell|goblet|arnold/.test(n)) type = "dumbbells";
+        else if (/barbell|ez-bar|trap bar/.test(n)) type = "barbell";
+        else if (/bodyweight|pull-?up|chin-?up|leg raise|dip|push-?up|plank|lunge|squat| retractions?/.test(n)) type = "bodyweight";
+      }
+      const labels = [];
+      if (type) {
+        const item = EQUIPMENT.find(function (entry) { return entry.id === type; });
+        labels.push(item ? item.name : type);
+      }
+      extraEquipmentFromName(name).forEach(function (id) {
+        const item = EQUIPMENT.find(function (entry) { return entry.id === id; });
+        const label = item ? item.name : id;
+        if (labels.indexOf(label) < 0) labels.push(label);
+      });
+      return labels;
+    }
+
+    function addBuiltInLibraryEntry(byId, byName, raw) {
+      if (!raw || !raw.name) return;
+      const name = String(raw.name).trim();
+      const key = libraryNameKey(name);
+      if (!key) return;
+      const id = raw.id ? String(raw.id) : "";
+      let item = (id && byId[id]) || byName[key];
+      if (item) {
+        if (id && !item.id) item.id = id;
+        if (id && !byId[id]) byId[id] = item;
+        if (!item.equipment && raw.equipment) item.equipment = raw.equipment;
+        if (!item.group && raw.group) item.group = raw.group;
+        if (!item.slotId && raw.slotId) item.slotId = raw.slotId;
+        if (!item.setsFull && raw.setsFull) {
+          item.setsFull = raw.setsFull;
+          item.setsShort = raw.setsShort;
+          item.minReps = raw.minReps;
+          item.maxReps = raw.maxReps;
+        }
+        if (id && id.indexOf("x-") !== 0 && item.id && item.id.indexOf("x-") === 0) item.id = id;
+        return;
+      }
+      item = {
+        id: id,
+        name: name,
+        equipment: raw.equipment || "",
+        group: raw.group || "",
+        slotId: raw.slotId || "",
+        setsFull: raw.setsFull,
+        setsShort: raw.setsShort,
+        minReps: raw.minReps,
+        maxReps: raw.maxReps
+      };
+      if (id) byId[id] = item;
+      byName[key] = item;
+    }
+
+    // Built-in lifts only: program slots, swap alternatives, and the shared pool. Not custom user exercises.
+    function builtInExerciseLibrary() {
+      const byId = {};
+      const byName = {};
+      Object.keys(EXERCISES).forEach(function (id) {
+        if (EXERCISES[id] && EXERCISES[id].custom) return;
+        const ex = EXERCISES[id];
+        addBuiltInLibraryEntry(byId, byName, {
+          id: ex.id,
+          name: ex.name,
+          equipment: BASE_EQUIPMENT[ex.id] || "",
+          group: EXERCISE_MUSCLE[ex.id] || "",
+          slotId: ex.id,
+          setsFull: ex.setsFull,
+          setsShort: ex.setsShort,
+          minReps: ex.minReps,
+          maxReps: ex.maxReps
+        });
+      });
+      Object.keys(EXERCISE_ALTERNATIVES).forEach(function (slotId) {
+        const slot = EXERCISES[slotId];
+        (EXERCISE_ALTERNATIVES[slotId] || []).forEach(function (alt) {
+          addBuiltInLibraryEntry(byId, byName, {
+            id: alt.id,
+            name: alt.name,
+            slotId: slotId,
+            group: EXERCISE_MUSCLE[alt.id] || EXERCISE_MUSCLE[slotId] || "",
+            setsFull: alt.setsFull || (slot && slot.setsFull),
+            setsShort: alt.setsShort || (slot && slot.setsShort),
+            minReps: alt.minReps || (slot && slot.minReps),
+            maxReps: alt.maxReps || (slot && slot.maxReps)
+          });
+        });
+      });
+      SWAP_POOL.forEach(function (item) {
+        addBuiltInLibraryEntry(byId, byName, {
+          id: item.id,
+          name: item.name,
+          equipment: item.equipment || "",
+          group: item.group || ""
+        });
+      });
+      Object.keys(SOLO_EQUIVALENTS).forEach(function (mode) {
+        Object.keys(SOLO_EQUIVALENTS[mode]).forEach(function (slotId) {
+          const name = SOLO_EQUIVALENTS[mode][slotId];
+          if (!name) return;
+          const slot = EXERCISES[slotId];
+          addBuiltInLibraryEntry(byId, byName, {
+            id: mode + "-" + slotId,
+            name: name,
+            equipment: mode,
+            slotId: slotId,
+            group: EXERCISE_MUSCLE[slotId] || "",
+            setsFull: slot && slot.setsFull,
+            setsShort: slot && slot.setsShort,
+            minReps: slot && slot.minReps,
+            maxReps: slot && slot.maxReps
+          });
+        });
+      });
+      Object.keys(EXTRA_BODYWEIGHT_SWAPS).forEach(function (slotId) {
+        const name = EXTRA_BODYWEIGHT_SWAPS[slotId];
+        const slot = EXERCISES[slotId];
+        addBuiltInLibraryEntry(byId, byName, {
+          name: name,
+          equipment: "bodyweight",
+          slotId: slotId,
+          group: inferLibraryGroup(name) || EXERCISE_MUSCLE[slotId] || "",
+          setsFull: slot && slot.setsFull,
+          setsShort: slot && slot.setsShort,
+          minReps: slot && slot.minReps,
+          maxReps: slot && slot.maxReps
+        });
+      });
+      const groupAlias = { back: "upperBack", core: "abs" };
+      return Object.keys(byName).map(function (key) { return byName[key]; }).map(function (item) {
+        let group = item.group;
+        if (item.id && VARIANT_CREDIT[item.id] && VARIANT_CREDIT[item.id].primary) group = VARIANT_CREDIT[item.id].primary;
+        else if (EXERCISE_MUSCLE[item.id]) group = EXERCISE_MUSCLE[item.id];
+        else if (item.slotId && EXERCISE_MUSCLE[item.slotId] && (!group || group === "back" || group === "shoulders" && /rear delt|face pull|reverse pec/i.test(item.name))) {
+          group = EXERCISE_MUSCLE[item.slotId];
+        }
+        if (group === "back") {
+          const n = String(item.name || "").toLowerCase();
+          if (/shrug/.test(n)) group = "traps";
+          else if (/pulldown|pull-?up|chin-?up|straight-arm|\blat\b|pullover/.test(n)) group = "lats";
+          else group = "upperBack";
+        } else if (groupAlias[group]) group = groupAlias[group];
+        if (!group || !MUSCLE_ORDER.some(function (m) { return m.id === group; })) {
+          group = inferLibraryGroup(item.name) || "other";
+        }
+        const equipmentId = item.equipment || BASE_EQUIPMENT[item.id] || BASE_EQUIPMENT[item.slotId] || "";
+        return {
+          id: item.id,
+          name: item.name,
+          group: group,
+          equipment: equipmentId,
+          equipmentLabels: libraryEquipmentOf(item.name, equipmentId),
+          scheme: librarySchemeOf(item.setsFull, item.minReps, item.maxReps)
+        };
+      }).sort(function (a, b) {
+        return a.name.localeCompare(b.name, "en", { sensitivity: "base" });
+      });
+    }
+
+    function renderExercisesBrowseSplits() {
       const ids = Object.keys(PROGRAMS);
-      body.innerHTML = ids.map(function (pid) {
+      return ids.map(function (pid) {
         const prog = PROGRAMS[pid];
         const current = state.program === pid;
         const days = (prog.days || []).map(function (dayKey) {
@@ -6372,10 +6583,7 @@
           const exercises = exercisesForMode(dayKey, "full", true);
           const items = exercises.map(function (ex) {
             const shown = displayExercise(ex) || ex;
-            const sets = Number(ex.setsFull) || 0;
-            let reps = "";
-            if (ex.minReps && ex.maxReps) reps = ex.minReps === ex.maxReps ? String(ex.minReps) : (ex.minReps + "–" + ex.maxReps);
-            const scheme = sets ? (sets + " × " + (reps || "reps")) : (reps || "");
+            const scheme = librarySchemeOf(ex.setsFull, ex.minReps, ex.maxReps);
             return "<li><span>" + escapeHtml(shown.name) + "</span><span>" + escapeHtml(scheme) + "</span></li>";
           }).join("");
           const color = meta.color ? " style=\"border-left: 4px solid " + meta.color + "\"" : "";
@@ -6383,6 +6591,66 @@
         }).join("");
         return '<details class="browse-split"' + (current ? " open" : "") + '><summary>' + escapeHtml(prog.name) + (current ? " <em>Current</em>" : "") + "</summary>" + days + "</details>";
       }).join("");
+    }
+
+    function renderExercisesBrowseLibrary() {
+      const q = exercisesLibraryQuery.trim().toLowerCase();
+      const all = builtInExerciseLibrary();
+      const list = all.filter(function (item) {
+        if (!q) return true;
+        const hay = (item.name + " " + item.equipmentLabels.join(" ") + " " + ((MUSCLE_ORDER.find(function (m) { return m.id === item.group; }) || {}).name || "")).toLowerCase();
+        return hay.indexOf(q) >= 0;
+      });
+      if (!list.length) return '<p class="browse-lib-empty">No exercises match that search.</p>';
+      const groups = [];
+      const seen = {};
+      MUSCLE_ORDER.forEach(function (muscle) {
+        const items = list.filter(function (item) { return item.group === muscle.id; });
+        if (items.length) {
+          seen[muscle.id] = true;
+          groups.push({ id: muscle.id, name: muscle.name, color: muscle.color, items: items });
+        }
+      });
+      const other = list.filter(function (item) { return !seen[item.group]; });
+      if (other.length) groups.push({ id: "other", name: "Other", color: "var(--mute)", items: other });
+      return groups.map(function (group, index) {
+        const items = group.items.map(function (item) {
+          const meta = item.equipmentLabels.concat(item.scheme ? [item.scheme] : []).join(" · ");
+          return '<li class="browse-lib-item" data-library-id="' + escapeHtml(item.id || "") + '"><strong>' + escapeHtml(item.name) + "</strong>" + (meta ? "<em>" + escapeHtml(meta) + "</em>" : "") + "</li>";
+        }).join("");
+        const color = group.color ? " style=\"border-left: 4px solid " + group.color + "\"" : "";
+        return '<details class="browse-split browse-lib-group" data-library-group="' + escapeHtml(group.id) + '" open><summary' + color + ">" + escapeHtml(group.name) + " <em>" + group.items.length + "</em></summary><ul class=\"browse-day\" style=\"margin:0 16px 12px;padding:0;list-style:none\">" + items + "</ul></details>";
+      }).join("");
+    }
+
+    function renderExercisesBrowse() {
+      const body = document.getElementById("exercisesBrowseBody");
+      if (!body) return;
+      const tab = exercisesBrowseTab === "library" ? "library" : "splits";
+      const note = document.getElementById("exercisesBrowseNote");
+      if (note) {
+        note.textContent = tab === "library"
+          ? "Every exercise in the app, grouped by muscle. This is a browse view — it doesn’t change your program."
+          : "Every split and workout, with sets and reps. This is a browse view — it doesn’t change your program.";
+      }
+      document.querySelectorAll("#exercisesBrowseTabs [data-browse-tab]").forEach(function (btn) {
+        btn.setAttribute("aria-pressed", btn.getAttribute("data-browse-tab") === tab ? "true" : "false");
+      });
+      const searchWrap = document.getElementById("exercisesLibrarySearchWrap");
+      if (searchWrap) searchWrap.hidden = tab !== "library";
+      const search = document.getElementById("exercisesLibrarySearch");
+      if (search && search.value !== exercisesLibraryQuery) search.value = exercisesLibraryQuery;
+      body.innerHTML = tab === "library" ? renderExercisesBrowseLibrary() : renderExercisesBrowseSplits();
+    }
+
+    function setExercisesBrowseTab(tab) {
+      const next = tab === "library" ? "library" : "splits";
+      if (exercisesBrowseTab === next && view === "exercisesBrowse") {
+        renderExercisesBrowse();
+        return;
+      }
+      exercisesBrowseTab = next;
+      if (view === "exercisesBrowse") renderExercisesBrowse();
     }
 
     function formatSummarySpan(start, end) {
@@ -11455,6 +11723,18 @@
     document.getElementById("achievementsBack").addEventListener("click", goExtra);
     document.getElementById("extraExercises").addEventListener("click", goExercisesBrowse);
     document.getElementById("exercisesBrowseBack").addEventListener("click", goExtra);
+    document.getElementById("exercisesBrowseTabs").addEventListener("click", function (event) {
+      const btn = event.target.closest("[data-browse-tab]");
+      if (!btn) return;
+      setExercisesBrowseTab(btn.getAttribute("data-browse-tab"));
+    });
+    document.getElementById("exercisesLibrarySearch").addEventListener("input", function (event) {
+      exercisesLibraryQuery = event.target.value || "";
+      if (exercisesBrowseTab === "library" && view === "exercisesBrowse") {
+        const body = document.getElementById("exercisesBrowseBody");
+        if (body) body.innerHTML = renderExercisesBrowseLibrary();
+      }
+    });
     document.getElementById("achievementsBody").addEventListener("click", function (event) {
       const btn = event.target.closest("[data-achievement]");
       if (btn) openAchievementDetail(btn.getAttribute("data-achievement"));
