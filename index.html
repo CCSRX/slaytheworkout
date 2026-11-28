@@ -1302,6 +1302,13 @@
     #browseExOverlay .browse-ex-log .rep-btn { font-size: 16px; min-height: 44px; }
     #browseExOverlay .browse-ex-log .weight-row label { font-size: 12px; }
     #browseExOverlay .browse-ex-log .weight-row input { font-size: 18px; min-height: 52px; }
+    #browseExOverlay .browse-save-note {
+      margin: 10px 0 2px;
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1.35;
+      color: var(--mute);
+    }
     .ach-screen .history-note { margin-top: 8px; }
     .ach-group { margin: 18px 0 8px; }
     .ach-group h2 { margin: 0 0 10px; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--mute); }
@@ -7030,6 +7037,21 @@
       return days[0] || state.currentDay || "push";
     }
 
+    function browseExerciseInProgram(exercise) {
+      const id = exercise && exercise.id;
+      if (!id) return false;
+      return dayOrder().some(function (d) {
+        return (ROUTINE[d] || []).some(function (e) { return e.id === id; });
+      });
+    }
+
+    function browseOffProgramNote(exercise) {
+      if (browseExerciseInProgram(exercise)) return "";
+      const day = browseLogDay;
+      const name = day && DAY_META[day] && DAY_META[day].name;
+      return name ? "Saved to today's workout (" + name + ")" : "Saved to today's workout";
+    }
+
     function restoreTodayBrowseLog(day, exercise) {
       const today = fileStamp(new Date());
       const rows = state.logs[day] && state.logs[day][exercise.id];
@@ -7075,6 +7097,8 @@
       parts.push("</div>");
       parts.push(muscleFigureHtml(exercise));
       parts.push("</div>");
+      const saveNote = browseOffProgramNote(exercise);
+      if (saveNote) parts.push('<p class="browse-save-note">' + escapeHtml(saveNote) + "</p>");
       if (browseLogDay && state.logs[browseLogDay] && state.logs[browseLogDay][exercise.id]) {
         parts.push(renderLoggingMenu(exercise, browseLogDay, { fromBrowse: true }));
       }
