@@ -1442,6 +1442,39 @@
     .app-toast { position: fixed; left: 50%; bottom: calc(var(--nav-height, 64px) + 16px + var(--sab, 0px)); transform: translateX(-50%); z-index: 80; max-width: calc(100% - 32px); padding: 10px 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); color: var(--text); font-size: 14px; font-weight: 700; line-height: 1.35; text-align: center; box-shadow: 0 8px 18px rgba(0,0,0,0.28); }
     .app-toast[hidden] { display: none; }
     body[data-theme="light"] .app-toast { box-shadow: 0 8px 18px rgba(16,24,32,0.16); }
+    .week-drag-hint {
+      position: fixed;
+      z-index: 85;
+      width: max-content;
+      max-width: min(280px, calc(100vw - 32px));
+      padding: 12px 14px 10px;
+      border-radius: 16px;
+      border: 1px solid var(--line);
+      background: var(--card);
+      color: var(--text);
+      font-size: 14px;
+      font-weight: 700;
+      line-height: 1.35;
+      box-shadow: 0 8px 18px rgba(0,0,0,0.28);
+      pointer-events: auto;
+    }
+    .week-drag-hint[hidden] { display: none; }
+    body[data-theme="light"] .week-drag-hint { box-shadow: 0 8px 18px rgba(16,24,32,0.16); }
+    .week-drag-hint p { margin: 0 0 10px; }
+    .week-drag-hint-ok { width: 100%; min-height: 40px; }
+    .week-drag-hint-arrow {
+      position: absolute;
+      width: 12px;
+      height: 12px;
+      background: var(--card);
+      border-right: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+      transform: rotate(45deg);
+      pointer-events: none;
+    }
+    .week-drag-hint:not(.is-below) .week-drag-hint-arrow { bottom: -6px; }
+    .week-drag-hint.is-below .week-drag-hint-arrow { top: -6px; transform: rotate(-135deg); }
+    .week-drag-hint-target { outline: 2px solid var(--acc); outline-offset: 2px; }
     .achievement-toast strong { display: block; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: #f0c56a; margin-bottom: 2px; }
     .achievement-toast p { margin: 0; font-size: 15px; font-weight: 750; line-height: 1.35; }
     .achievement-toast.is-glow, .dc-achievements.is-glow { animation: ach-glow 0.9s ease-out; }
@@ -2009,6 +2042,11 @@
     <div class="ach-detail-card" id="achievementDetailCard" role="dialog" aria-modal="true"></div>
   </div>
   <div id="appToast" class="app-toast" hidden role="status" aria-live="polite"></div>
+  <div id="weekDragHint" class="week-drag-hint" hidden role="dialog" aria-modal="false" aria-labelledby="weekDragHintText">
+    <i class="week-drag-hint-arrow" aria-hidden="true"></i>
+    <p id="weekDragHintText">Press and hold a day, then drag it to move it.</p>
+    <button type="button" class="data-btn week-drag-hint-ok" id="weekDragHintOk">Got it</button>
+  </div>
   <div id="achievementToast" class="achievement-toast" hidden>
     <strong>Achievement</strong>
     <p id="achievementToastText"></p>
@@ -3251,6 +3289,7 @@
         daysPerWeek: {},
         onboardingDone: false,
         onboarding: null,
+        weekDragHintSeen: false,
         logs: Object.fromEntries(ALL_DAYS.map(day => [day, emptyDayLog(day)]))
       };
     }
@@ -3376,6 +3415,7 @@
           daysPerWeek: normalizeDaysPerWeek(parsed.daysPerWeek),
           onboardingDone: parsed.onboardingDone === true,
           onboarding: normalizeOnboarding(parsed.onboarding),
+          weekDragHintSeen: parsed.weekDragHintSeen === true,
           logVariants: normalizeLogVariants(parsed.logVariants),
           logs: mergeLogs(parsed.logs)
         };
@@ -3406,6 +3446,128 @@
         el.hidden = true;
         el.textContent = "";
       }, 2800);
+    }
+
+
+    let weekDragHintTimer = 0;
+    let weekDragHintBound = false;
+
+    function hideWeekDragHint() {
+      clearTimeout(weekDragHintTimer);
+      const el = document.getElementById("weekDragHint");
+      if (el) {
+        el.hidden = true;
+        el.classList.remove("is-below");
+        el.style.top = "";
+        el.style.left = "";
+      }
+      document.querySelectorAll(".week-drag-hint-target").forEach(function (node) {
+        node.classList.remove("week-drag-hint-target");
+      });
+    }
+
+    function dismissWeekDragHint() {
+      const el = document.getElementById("weekDragHint");
+      if (!el || el.hidden) return;
+      state.weekDragHintSeen = true;
+      saveState();
+      hideWeekDragHint();
+    }
+
+    function pickWeekDragHintTarget() {
+      const nodes = Array.from(document.querySelectorAll("#weeklyView .week-half[data-movable], #weeklyView .week-status[data-movable]"));
+      if (!nodes.length) return null;
+      const nav = document.querySelector(".bottom-nav");
+      const navTop = nav ? nav.getBoundingClientRect().top : window.innerHeight;
+      const visible = nodes.filter(function (el) {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && r.bottom > 8 && r.top < navTop - 8;
+      });
+      const pool = visible.length ? visible : nodes;
+      const noShift = pool.filter(function (el) { return !el.querySelector(".week-work"); });
+      const preferred = noShift.length ? noShift : pool;
+      return preferred.find(function (el) { return el.closest(".week-status.next-up"); })
+        || preferred.find(function (el) { return el.closest(".week-status.today") || el.classList.contains("today"); })
+        || preferred.find(function (el) { return el.closest(".week-status.workout") || el.classList.contains("workout"); })
+        || preferred[0];
+    }
+
+    function positionWeekDragHint(target) {
+      const el = document.getElementById("weekDragHint");
+      if (!el || !target) return;
+      const r = target.getBoundingClientRect();
+      const pad = 12;
+      const nav = document.querySelector(".bottom-nav");
+      const navTop = nav ? nav.getBoundingClientRect().top : window.innerHeight;
+      const bh = el.offsetHeight;
+      const bw = el.offsetWidth;
+      const placeAbove = r.top >= bh + 16;
+      let top = placeAbove ? r.top - bh - 10 : r.bottom + 10;
+      let left = r.left + r.width / 2 - bw / 2;
+      left = Math.max(pad, Math.min(left, window.innerWidth - bw - pad));
+      if (top + bh > navTop - 8) top = Math.max(pad, navTop - bh - 8);
+      if (top < pad) top = pad;
+      el.style.top = Math.round(top) + "px";
+      el.style.left = Math.round(left) + "px";
+      el.classList.toggle("is-below", !placeAbove);
+      const arrow = el.querySelector(".week-drag-hint-arrow");
+      if (arrow) {
+        const arrowX = r.left + r.width / 2 - left;
+        arrow.style.left = Math.round(Math.max(16, Math.min(arrowX, bw - 16))) + "px";
+      }
+    }
+
+    function maybeShowWeekDragHint() {
+      if (state.weekDragHintSeen) {
+        hideWeekDragHint();
+        return;
+      }
+      const onboarding = document.getElementById("onboarding");
+      if ((onboarding && !onboarding.hidden) || view !== "home" || state.homeRange !== "week") {
+        hideWeekDragHint();
+        return;
+      }
+      clearTimeout(weekDragHintTimer);
+      weekDragHintTimer = setTimeout(function () {
+        if (state.weekDragHintSeen || view !== "home" || state.homeRange !== "week") return;
+        const box = document.getElementById("onboarding");
+        if (box && !box.hidden) {
+          hideWeekDragHint();
+          return;
+        }
+        const target = pickWeekDragHintTarget();
+        const el = document.getElementById("weekDragHint");
+        if (!target || !el) {
+          hideWeekDragHint();
+          return;
+        }
+        document.querySelectorAll(".week-drag-hint-target").forEach(function (node) {
+          node.classList.remove("week-drag-hint-target");
+        });
+        target.classList.add("week-drag-hint-target");
+        el.style.visibility = "hidden";
+        el.hidden = false;
+        positionWeekDragHint(target);
+        el.style.visibility = "";
+      }, 40);
+    }
+
+    function bindWeekDragHint() {
+      if (weekDragHintBound) return;
+      weekDragHintBound = true;
+      const ok = document.getElementById("weekDragHintOk");
+      if (ok) ok.addEventListener("click", dismissWeekDragHint);
+      document.addEventListener("pointerdown", function () {
+        const el = document.getElementById("weekDragHint");
+        if (!el || el.hidden) return;
+        dismissWeekDragHint();
+      }, true);
+      window.addEventListener("resize", function () {
+        const el = document.getElementById("weekDragHint");
+        if (!el || el.hidden) return;
+        const target = document.querySelector(".week-drag-hint-target") || pickWeekDragHintTarget();
+        if (target) positionWeekDragHint(target);
+      });
     }
 
     function showStatus(message, isError) {
@@ -3527,6 +3689,7 @@
         daysPerWeek: state.daysPerWeek || {},
         onboardingDone: state.onboardingDone === true,
         onboarding: state.onboarding || null,
+        weekDragHintSeen: state.weekDragHintSeen === true,
         logVariants: state.logVariants,
         logs: state.logs,
         history: history
@@ -3652,6 +3815,7 @@
       if (payload.repTargets) state.repTargets = normalizeRepTargets(payload.repTargets);
       if (payload.daysPerWeek) state.daysPerWeek = normalizeDaysPerWeek(payload.daysPerWeek);
       if (payload.onboarding) state.onboarding = normalizeOnboarding(payload.onboarding);
+      state.weekDragHintSeen = payload.weekDragHintSeen === true;
       // An imported file is existing data: never show first-run setup after it.
       state.onboardingDone = true;
       closeOnboarding();
@@ -7117,6 +7281,7 @@
         else button.removeAttribute("aria-current");
       });
       updateLogNavLabel();
+      maybeShowWeekDragHint();
       if (view === "history") renderGlobalHistory();
       if (view === "exerciseSummary") renderExerciseSummary();
       if (view === "achievements") renderAchievements();
@@ -7311,6 +7476,7 @@
 
     function openOnboarding() {
       obDraft = { step: 1, bodyWeight: "", equipment: [], program: "ppl", days: null, error: "" };
+      hideWeekDragHint();
       document.getElementById("onboarding").hidden = false;
       document.body.classList.add("onboarding-open");
       renderOnboarding();
@@ -15615,6 +15781,7 @@
     // Persist the load-time clean-up of old comma / trailing-dot weights, and any variant sync.
     const rawSavedState = localStorage.getItem(STORAGE_KEY) || "";
     if ((syncLogVariants() | /"weight":"[^"]*(?:,[^"]*"|\.")/.test(rawSavedState)) && !FIRST_RUN) saveState();
+    bindWeekDragHint();
     render();
     resumeRestTimerFromStore();
     consumeShiftFragment();
