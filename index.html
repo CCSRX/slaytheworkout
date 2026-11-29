@@ -806,6 +806,12 @@
     .custom-chip i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
     .custom-edit-btn { width: 100%; min-height: 44px; }
     .cust-edit { margin: 0 16px 12px; display: grid; gap: 10px; }
+    .browse-split[data-cust-movable],
+    .browse-split[data-cust-movable] > summary { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+    .browse-split.cust-drag-source { opacity: 0.35; }
+    .browse-split.cust-drop-target { outline: 3px dashed var(--acc); outline-offset: 2px; }
+    .cust-drag-ghost { position: fixed; z-index: 80; pointer-events: none; margin: 0; transform: scale(1.03) rotate(-1deg); box-shadow: 0 12px 28px rgba(0,0,0,0.45); }
+    body.cust-day-dragging { overflow: hidden; touch-action: none; }
     .cust-field { display: grid; gap: 6px; font-size: 12px; font-weight: 800; color: var(--mute); }
     .cust-name { width: 100%; min-height: 44px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; font-size: 16px; font-weight: 800; box-sizing: border-box; }
     .cust-swatches { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
@@ -869,15 +875,25 @@
     .month-cell.drop-target { outline: 3px dashed var(--acc); outline-offset: 1px; }
     .week-status.drop-target { outline: 3px dashed var(--acc); outline-offset: 2px; }
     .week-status.week-split { padding: 0; overflow: hidden; align-items: stretch; background: var(--card-2); }
-    .week-status.week-split .week-half { flex: 1 1 0; min-width: 0; min-height: 48px; padding: 0 8px; border-radius: 0; }
-    .week-status.week-split .week-half-past { padding-left: 12px; }
-    .week-status.week-split .week-half-next { padding-right: 10px; box-shadow: inset 1px 0 0 rgba(16,24,32,0.22); font-size: 14px; }
-    .week-status.week-split .week-half-next .week-open, .week-status.week-split .week-half-next { grid-template-columns: minmax(0, 1fr) auto; }
-    .week-status.week-split .week-half-next::after { display: none; }
+    .week-status.week-split .week-half { display: grid; align-items: center; min-width: 0; min-height: 52px; padding: 6px 8px; border-radius: 0; overflow: hidden; }
+    .week-status.week-split .week-half-past { flex: 1.38 1 0; padding-left: 12px; padding-right: 8px; grid-template-columns: 2.5em minmax(0, 1fr); column-gap: 6px; }
+    .week-status.week-split .week-half-next { flex: 1 1 0; padding-right: 10px; padding-left: 8px; box-shadow: inset 1px 0 0 rgba(16,24,32,0.22); font-size: 14px; grid-template-columns: minmax(0, 1fr); }
+    .week-status.week-split .week-half::after, .week-status.week-split .week-half-next::after, .week-status.week-split .week-half-past::after { display: none; content: none; }
     .week-half.drop-target { outline: 3px dashed var(--acc); outline-offset: -3px; z-index: 1; }
+    .week-status.week-split .week-half-past .week-name,
+    .week-status.week-split .week-half-next .week-name { display: flex; flex-direction: column; flex-wrap: nowrap; justify-content: center; align-items: stretch; gap: 1px; min-width: 0; max-width: 100%; overflow: hidden; font-size: 15px; }
+    .week-status.week-split .week-half-past .week-name > strong,
+    .week-status.week-split .week-half-next strong,
+    .week-status.week-split .week-meta,
+    .week-status.week-split .week-work,
+    .week-status.week-split .week-stat,
+    .week-status.week-split .next-wk-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .week-status.week-split .week-meta { display: flex; flex-wrap: nowrap; align-items: baseline; gap: 6px; width: 100%; min-width: 0; font-size: 12px; font-weight: 600; line-height: 1.2; }
+    .week-status.week-split .week-meta .week-stat { flex: 0 1 auto; font-size: 12px; }
+    .week-status.week-split .week-meta .week-work { flex: 1 1 auto; min-width: 0; flex-basis: auto; font-size: 12px; }
     .next-wk-label { display: block; font-size: 10px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.82; line-height: 1.15; margin-top: 1px; }
     .week-status.week-split .week-half-next strong { font-size: 14px; }
-    .week-status.week-split .week-dow { font-size: 12px; }
+    .week-status.week-split .week-dow { font-size: 12px; line-height: 1.2; }
     .hd-next-note { margin: 8px 0 0; font-size: 13px; color: var(--mute); }
     .week-drag-ghost { position: fixed; z-index: 60; pointer-events: none; margin: 0; transform: scale(1.04) rotate(-1deg); box-shadow: 0 12px 28px rgba(0,0,0,0.45); transition: transform 0.12s; }
     .week-reset { display: block; margin: 8px 0 0; padding: 6px 10px; min-height: 0; background: transparent; color: var(--mute); border: 1px solid var(--line); border-radius: 999px; font-size: 13px; }
@@ -2779,6 +2795,12 @@
     }
 
     // Wraps a change to the day list: weeks before this one keep their layout, the layout restarts from the new days.
+    function reorderCustomDay(from, to) {
+      if (from === to || from < 0 || to < 0 || to >= CUSTOM_PROGRAM.days.length) return false;
+      customStructure(() => { const list = CUSTOM_PROGRAM.days; list.splice(to, 0, list.splice(from, 1)[0]); });
+      return true;
+    }
+
     function customStructure(mutate) {
       if (state.program === "custom" && customActiveDays().length) recordWeekPlanChange();
       mutate();
@@ -2841,8 +2863,7 @@
         const id = move.getAttribute("data-day");
         const from = CUSTOM_PROGRAM.days.indexOf(id);
         const to = from + Number(move.getAttribute("data-cust-move"));
-        if (from >= 0 && to >= 0 && to < CUSTOM_PROGRAM.days.length) {
-          customStructure(() => { const list = CUSTOM_PROGRAM.days; list.splice(to, 0, list.splice(from, 1)[0]); });
+        if (reorderCustomDay(from, to)) {
           const moved = document.querySelector('#exercisesBrowseBody [data-browse-workout="' + id + '"]');
           if (moved) moved.scrollIntoView({ block: "nearest" });
         }
@@ -4862,12 +4883,44 @@
       if (list.length > 40) list.splice(0, list.length - 40);
     }
 
-    function moveNextWeekPlan(fromIndex, toIndex) {
+    // Standard programs reflow later training days along the cycle after a drag. Custom day order is user-set and stays as-is.
+    function cycleReflowEnabled() {
+      return state.program !== "custom";
+    }
+
+    function reflowTrainingDays(plan, startIndex, startKey, minIndex) {
+      const order = dayOrder();
+      if (!plan || startIndex < 0 || startIndex > 6 || !startKey || order.indexOf(startKey) < 0) return plan.slice();
+      const next = plan.slice();
+      const floor = minIndex == null ? 0 : minIndex;
+      if (startIndex < floor || !next[startIndex]) return next;
+      next[startIndex] = startKey;
+      let cursor = nextInCycle(startKey);
+      for (let i = startIndex + 1; i < 7; i += 1) {
+        if (i < floor || !next[i]) continue;
+        next[i] = cursor;
+        cursor = nextInCycle(cursor);
+      }
+      return next;
+    }
+
+    function moveNextWeekPlan(fromIndex, toIndex, startKey) {
       if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0) return false;
       const week = weeklyProgress();
       const nextMon = nextMondayDate(week.monday);
       const nextStamp = fileStamp(nextMon);
       const plan = planForWeek(nextMon).slice();
+      const key = startKey || plan[fromIndex];
+      if (cycleReflowEnabled() && key && plan[toIndex]) {
+        const next = reflowTrainingDays(plan, toIndex, key);
+        if (JSON.stringify(next) === JSON.stringify(plan)) return false;
+        freezeWeekPlanUntil(nextStamp);
+        if (!state.weekPlans) state.weekPlans = {};
+        state.weekPlans[state.program] = next;
+        saveState();
+        render();
+        return true;
+      }
       if (plan[fromIndex] === plan[toIndex]) return false;
       freezeWeekPlanUntil(nextStamp);
       const tmp = plan[fromIndex];
@@ -4886,11 +4939,10 @@
       const nextStamp = fileStamp(nextMon);
       const current = planForWeek(week.monday).slice();
       const plan = planForWeek(nextMon).slice();
-      if (index < 0 || index > 6 || plan[index] === current[index]) return false;
+      if (JSON.stringify(plan) === JSON.stringify(current)) return false;
       freezeWeekPlanUntil(nextStamp);
-      plan[index] = current[index];
       if (!state.weekPlans) state.weekPlans = {};
-      state.weekPlans[state.program] = plan;
+      state.weekPlans[state.program] = current;
       saveState();
       render();
       return true;
@@ -5525,7 +5577,15 @@
         if (showSplit) {
           const pastColor = slot.dayKey && DAY_META[slot.dayKey] ? ' style="background:' + DAY_META[slot.dayKey].color + ';color:#101820"' : "";
           const nextColor = preview.dayKey && DAY_META[preview.dayKey] ? ' style="background:' + DAY_META[preview.dayKey].color + ';color:#101820"' : "";
-          const pastOpen = '<button type="button" class="week-open week-half week-half-past' + (slot.dayKey ? " workout" : " rest") + '" data-movable="1" data-home-day="' + slot.stamp + '" data-stamp="' + slot.stamp + '" data-slot-index="' + slotIndex + '" data-plan="this" data-drop="1" data-half="past"' + (slot.dayKey ? ' data-open-day="' + slot.dayKey + '"' : "") + ' aria-label="' + escapeHtml(slot.name) + ' on ' + slot.label + '"' + pastColor + '><span class="week-dow">' + slot.short + '</span>' + nameBlock + '<span class="week-stat">' + status + '</span></button>';
+          const compactStat = trained ? "✓" : (partly ? (today ? "Now" : "Open") : (slot.missed ? "Missed" : (slot.movedFrom ? "Moved" : "")));
+          const statusKey = status.replace("✓ ", "");
+          const splitWork = !wsh ? "" : (wsh.type === "work"
+            ? '<span class="week-work">' + (isNightShift(wsh) ? "Night " : "Work ") + formatClock(wsh.start) + "–" + formatClock(wsh.end) + (shiftEndsNextDay(wsh) ? " +1" : "") + "</span>"
+            : '<span class="week-work k-' + sleepCellKind(wsh) + '">' + escapeHtml(offLabel(wsh)) + "</span>");
+          const pastMeta = (compactStat || splitWork)
+            ? '<span class="week-meta">' + (compactStat ? '<span class="week-stat" data-status="' + escapeHtml(statusKey) + '">' + compactStat + '</span>' : "") + splitWork + "</span>"
+            : "";
+          const pastOpen = '<button type="button" class="week-open week-half week-half-past' + (slot.dayKey ? " workout" : " rest") + '" data-movable="1" data-home-day="' + slot.stamp + '" data-stamp="' + slot.stamp + '" data-slot-index="' + slotIndex + '" data-plan="this" data-drop="1" data-half="past"' + (slot.dayKey ? ' data-open-day="' + slot.dayKey + '"' : "") + ' aria-label="' + escapeHtml(slot.name) + ' on ' + slot.label + (statusKey ? ", " + statusKey : "") + '"' + pastColor + '><span class="week-dow">' + slot.short + '</span><span class="week-name"><strong>' + escapeHtml(slot.name) + "</strong>" + pastMeta + "</span></button>";
           const nextLabel = (preview.dayKey ? preview.name : "Rest") + " next week, " + preview.label;
           const nextOpen = '<button type="button" class="week-open week-half week-half-next' + (preview.dayKey ? " workout" : " rest") + '" data-movable="1" data-drop="1" data-home-day="' + preview.stamp + '" data-stamp="' + preview.stamp + '" data-slot-index="' + slotIndex + '" data-plan="next" data-half="next"' + (preview.dayKey ? ' data-open-day="' + preview.dayKey + '"' : "") + ' aria-label="' + escapeHtml(nextLabel) + '"' + nextColor + '><span class="week-name"><strong>' + escapeHtml(preview.dayKey ? preview.name : "Rest") + '</strong><span class="next-wk-label">Next wk</span></span></button>';
           return '<div data-slot-index="' + slotIndex + '" data-stamp="' + slot.stamp + '" data-next-stamp="' + preview.stamp + '" data-drop="1" class="week-status week-split' + (trained ? " trained" : "") + (slot.dayKey ? " workout" : " rest") + '" title="' + slot.label + '">' + pastOpen + nextOpen + '</div>';
@@ -8280,7 +8340,7 @@
               ? renderBrowseAddForm(dayKey)
               : '<button type="button" class="browse-add-btn" data-browse-add-open="' + escapeHtml(dayKey) + '">+ Add exercise</button>';
           }
-          return '<details class="browse-split" data-browse-workout="' + escapeHtml(dayKey) + '"><summary' + color + ">" + escapeHtml(meta.name) + " <em>" + exercises.length + "</em></summary>" + head + "<ul class=\"browse-day\" style=\"margin:0 16px 12px;padding:0;list-style:none\">" + items + "</ul>" + tools + "</details>";
+          return '<details class="browse-split"' + (editing ? ' data-cust-movable="1"' : '') + ' data-browse-workout="' + escapeHtml(dayKey) + '"><summary' + color + ">" + escapeHtml(meta.name) + " <em>" + exercises.length + "</em></summary>" + head + "<ul class=\"browse-day\" style=\"margin:0 16px 12px;padding:0;list-style:none\">" + items + "</ul>" + tools + "</details>";
         }).join("");
         let resetSplit = "";
         if (exercisesBrowseEditing && splitIsCustomized(pid)) {
@@ -13698,7 +13758,10 @@
       const toPast = ti >= 0 && week.slots[ti].stamp < week.today;
       if (fromPreview || toPreview || toPast || fromPast) {
         if (fromIndex < 0 || toIndex < 0) return false;
-        return moveNextWeekPlan(fromIndex, toIndex);
+        let startKey = null;
+        if (fi >= 0 && week.slots[fi] && week.slots[fi].dayKey) startKey = week.slots[fi].dayKey;
+        else if (nfi >= 0 && nextSlots[nfi] && nextSlots[nfi].dayKey) startKey = nextSlots[nfi].dayKey;
+        return moveNextWeekPlan(fromIndex, toIndex, startKey);
       }
       if (fi >= 0 && ti >= 0) return moveWeekDay(fi, ti);
       const slotOf = stamp => {
@@ -13749,13 +13812,29 @@
       if (!state.dayOverrides) state.dayOverrides = {};
       if (!state.dayOverrides[state.program]) state.dayOverrides[state.program] = {};
       const map = state.dayOverrides[state.program];
-      if (from.dayKey && to.dayKey && (/^key:/.test(String(map[from.stamp] || "")) || /^key:/.test(String(map[to.stamp] || "")))) {
+      if (from.dayKey && to.dayKey && cycleReflowEnabled()) {
+        const startKey = from.dayKey;
+        let pinned = 0;
+        let cursor = nextInCycle(startKey);
+        week.slots.forEach((slot, i) => {
+          if (slot.stamp < week.today || !slot.dayKey) return;
+          if (i === toIndex) { map[slot.stamp] = "key:" + startKey; pinned += 1; return; }
+          if (i > toIndex) { map[slot.stamp] = "key:" + cursor; cursor = nextInCycle(cursor); pinned += 1; }
+        });
+        recordWeekPlanChange();
+        const plan = weekPlan();
+        const todayIdx = week.slots.findIndex(s => s.stamp >= week.today);
+        const next = reflowTrainingDays(plan, toIndex, startKey, todayIdx);
+        if (!pinned && JSON.stringify(next) === JSON.stringify(plan)) return false;
+        if (!state.weekPlans) state.weekPlans = {};
+        state.weekPlans[state.program] = next;
+      } else if (from.dayKey && to.dayKey && (/^key:/.test(String(map[from.stamp] || "")) || /^key:/.test(String(map[to.stamp] || "")))) {
         if (from.dayKey === to.dayKey) return false;
         const fk = from.dayKey, tk = to.dayKey;
         map[from.stamp] = "key:" + tk;
         map[to.stamp] = "key:" + fk;
       } else if (from.dayKey && to.dayKey) {
-        // Two training days: swap their workouts; the layout stays.
+        // Custom (or fallback): swap two training days; the layout stays.
         const srcFrom = from.srcStamp || from.stamp, srcTo = to.srcStamp || to.stamp;
         map[from.stamp] = srcTo === from.stamp ? "train" : "from:" + srcTo;
         map[to.stamp] = srcFrom === to.stamp ? "train" : "from:" + srcFrom;
@@ -14076,6 +14155,113 @@
         if (reset) resetWeekLayout();
       }, true);
       window.__weekDrag = { start, move, finish, down, moved, up };
+    })();
+    (function setupCustomDayDrag() {
+      const HOLD_MS = 420, SLOP = 10;
+      let pending = null, drag = null, suppressClick = false;
+      function point(e) { const t = e.touches ? (e.touches[0] || e.changedTouches[0]) : e; return { x: t.clientX, y: t.clientY }; }
+      function blocked(t) {
+        return !!(t && t.closest && t.closest("button, input, textarea, select, .cust-swatches, .browse-edit-actions, .browse-edit-confirm, .browse-add-list, .browse-add-form"));
+      }
+      function rowAt(x, y) {
+        const el = document.elementFromPoint(x, y);
+        return el && el.closest ? el.closest('#exercisesBrowseBody [data-program="custom"] details.browse-split[data-cust-movable]') : null;
+      }
+      function clearTarget() { if (drag && drag.target) { drag.target.classList.remove("cust-drop-target"); drag.target = null; } }
+      function start(row, p) {
+        const r = row.getBoundingClientRect();
+        const ghost = document.createElement("div");
+        ghost.className = "browse-split cust-drag-ghost";
+        const sum = row.querySelector("summary");
+        ghost.textContent = sum ? sum.textContent.replace(/\s+/g, " ").trim() : "";
+        ghost.style.width = r.width + "px";
+        ghost.style.left = r.left + "px";
+        ghost.style.top = r.top + "px";
+        ghost.style.background = getComputedStyle(row).backgroundColor || "var(--card-2)";
+        document.body.appendChild(ghost);
+        row.classList.add("cust-drag-source");
+        document.body.classList.add("cust-day-dragging");
+        drag = { row, ghost, dy: p.y - r.top, y: p.y, from: row.getAttribute("data-browse-workout"), target: null };
+        if (navigator.vibrate) { try { navigator.vibrate(15); } catch (err) {} }
+      }
+      function move(p) {
+        if (!drag) return;
+        drag.y = p.y;
+        drag.ghost.style.top = (p.y - drag.dy) + "px";
+        const over = rowAt(p.x, p.y);
+        if (over !== drag.target) {
+          clearTarget();
+          if (over && over !== drag.row) { over.classList.add("cust-drop-target"); drag.target = over; }
+        }
+      }
+      function finish(commit) {
+        if (!drag) return;
+        const toEl = drag.target;
+        const fromId = drag.from;
+        const toId = toEl ? toEl.getAttribute("data-browse-workout") : null;
+        const dropY = drag.y;
+        drag.ghost.remove();
+        drag.row.classList.remove("cust-drag-source");
+        clearTarget();
+        document.body.classList.remove("cust-day-dragging");
+        drag = null;
+        suppressClick = true;
+        setTimeout(() => { suppressClick = false; }, 700);
+        if (!commit || !toId || toId === fromId) return;
+        const from = CUSTOM_PROGRAM.days.indexOf(fromId);
+        let to = CUSTOM_PROGRAM.days.indexOf(toId);
+        if (from < 0 || to < 0) return;
+        const mid = toEl.getBoundingClientRect();
+        if (dropY > (mid.top + mid.height / 2)) to += 1;
+        if (from < to) to -= 1;
+        reorderCustomDay(from, to);
+      }
+      function cancelPending() { if (pending) { clearTimeout(pending.timer); pending = null; } }
+      function isRepeatDown(e) {
+        if (e.type === "mousedown" && e.button !== 0) return true;
+        if (pending || drag) return true;
+        if (e.type === "mousedown" && e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return true;
+        return false;
+      }
+      function down(e) {
+        if (!customEditing || isRepeatDown(e)) return;
+        if (blocked(e.target)) return;
+        const card = e.target.closest && e.target.closest('#exercisesBrowseBody [data-program="custom"] details.browse-split[data-cust-movable]');
+        if (!card) return;
+        const p = point(e);
+        pending = { card, x: p.x, y: p.y, timer: setTimeout(() => { const hold = pending; pending = null; if (hold) start(hold.card, { x: hold.x, y: hold.y }); }, HOLD_MS) };
+      }
+      function moved(e) {
+        const p = point(e);
+        if (pending) {
+          if (Math.abs(p.x - pending.x) > SLOP || Math.abs(p.y - pending.y) > SLOP) cancelPending();
+          return;
+        }
+        if (drag) { if (e.cancelable) e.preventDefault(); move(p); }
+      }
+      function up(e) {
+        cancelPending();
+        if (drag) { if (e.cancelable) e.preventDefault(); finish(true); }
+      }
+      document.addEventListener("touchstart", down, { passive: true, capture: true });
+      document.addEventListener("mousedown", down, true);
+      document.addEventListener("touchmove", moved, { passive: false });
+      document.addEventListener("mousemove", moved);
+      document.addEventListener("touchend", up);
+      document.addEventListener("touchcancel", () => { cancelPending(); if (drag) finish(false); });
+      document.addEventListener("mouseup", up);
+      document.addEventListener("contextmenu", e => {
+        if (customEditing && e.target.closest && e.target.closest('#exercisesBrowseBody [data-program="custom"] details.browse-split[data-cust-movable]')) e.preventDefault();
+      });
+      document.addEventListener("click", e => {
+        if (!suppressClick) return;
+        const onRow = e.target.closest && e.target.closest('#exercisesBrowseBody [data-program="custom"] details.browse-split');
+        if (onRow && !e.target.closest("button, input, textarea, select, .cust-swatches, .browse-edit-actions")) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+        }
+      }, true);
+      window.__customDayDrag = { start, move, finish };
     })();
     document.getElementById("weeklyView").addEventListener("click", event => {
       if (event.target.closest("[data-home-sleep]")) { goSleep(); return; }
