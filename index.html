@@ -7167,15 +7167,20 @@
       return reps || "";
     }
 
+    // Infer a primary equipment type from the lift name. Machine/cable first so pulldowns
+    // are never tagged Body weight; bare "squat" / "lunge" are not treated as bodyweight.
+    function inferLibraryEquipmentType(name) {
+      const n = String(name || "").toLowerCase();
+      if (!n) return "";
+      if (/machine|cable|pec deck|leg press|hack squat|\bsmith\b|pulldowns?|pushdowns?|captain'?s chair/.test(n)) return "machine";
+      if (/dumbbell|goblet|\barnold\b/.test(n)) return "dumbbells";
+      if (/barbell|ez-bar|trap bar|safety bar/.test(n)) return "barbell";
+      if (/bodyweight|pull-?ups?\b|chin-?ups?\b|inverted rows?|push-?ups?\b|dips?\b|planks?\b|hanging (leg|knee) raises?|leg raises?|knee raises?|glute bridges?|nordic curls?|ab wheel|rollouts?\b|crunches?\b|neck retractions?|towel curls?|snow angels?|scapular/.test(n)) return "bodyweight";
+      return "";
+    }
+
     function libraryEquipmentOf(name, equipment) {
-      let type = equipment || "";
-      if (!type) {
-        const n = String(name || "").toLowerCase();
-        if (/machine|cable|pec deck|leg press|hack squat|smith|lat pulldown/.test(n)) type = "machine";
-        else if (/dumbbell|goblet|arnold/.test(n)) type = "dumbbells";
-        else if (/barbell|ez-bar|trap bar/.test(n)) type = "barbell";
-        else if (/bodyweight|pull-?up|chin-?up|leg raise|dip|push-?up|plank|lunge|squat| retractions?/.test(n)) type = "bodyweight";
-      }
+      let type = equipment || inferLibraryEquipmentType(name);
       const labels = [];
       if (type) {
         const item = EQUIPMENT.find(function (entry) { return entry.id === type; });
@@ -7317,7 +7322,7 @@
         if (!group || !MUSCLE_ORDER.some(function (m) { return m.id === group; })) {
           group = inferLibraryGroup(item.name) || "other";
         }
-        const equipmentId = item.equipment || BASE_EQUIPMENT[item.id] || BASE_EQUIPMENT[item.slotId] || "";
+        const equipmentId = item.equipment || BASE_EQUIPMENT[item.id] || inferLibraryEquipmentType(item.name) || BASE_EQUIPMENT[item.slotId] || "";
         return {
           id: item.id,
           name: item.name,
