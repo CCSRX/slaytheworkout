@@ -867,9 +867,20 @@
     .home-header { position: relative; }
     .home-header .home-settings { position: absolute; top: 0; right: 0; }
     .home-header .app-title { padding-right: 52px; }
-    .week-status[data-movable],
-    .week-status[data-movable] .week-open,
-    .month-cell[data-movable] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: none; }
+    #weeklyView .week-status,
+    #weeklyView .week-status *,
+    #weeklyView .week-half,
+    #weeklyView .week-open,
+    #weeklyView .month-cell,
+    #weeklyView .month-cell * {
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+    }
+    #weeklyView .week-status,
+    #weeklyView .week-status .week-open,
+    #weeklyView .week-half,
+    #weeklyView .month-cell { touch-action: none; }
     .week-status.drag-source, .month-cell.drag-source { opacity: 0.35; }
 
     .month-cell.drop-target { outline: 3px dashed var(--acc); outline-offset: 1px; }
@@ -14138,6 +14149,7 @@
         document.body.appendChild(ghost);
         card.classList.add("drag-source");
         document.body.classList.add("week-dragging");
+        clearSelection();
         drag = { card, ghost, dx: p.x - r.left, dy: p.y - r.top, from: card.dataset.stamp, plan: card.dataset.plan || "", target: null };
         if (navigator.vibrate) { try { navigator.vibrate(15); } catch (err) {} }
       }
@@ -14166,20 +14178,33 @@
         setTimeout(() => { suppressClick = false; }, 700);
         if (commit && to !== null) moveDayStamps(from, to, { fromPlan: fromPlan, toPlan: toPlan });
       }
+      function clearSelection() {
+        try {
+          const sel = window.getSelection && window.getSelection();
+          if (sel && sel.removeAllRanges) sel.removeAllRanges();
+        } catch (err) {}
+      }
       function cancelPending() { if (pending) { clearTimeout(pending.timer); pending = null; } }
       function isRepeatDown(e) {
         if (e.type === "mousedown" && e.button !== 0) return true;
         // A real touch also synthesizes mousedown (and sometimes pointerdown).
         // Those must not reset the hold timer or the drag never starts.
-        if (pending || drag) return true;
+        if ((pending || drag) && e.type !== "touchstart") return true;
         if (e.type === "mousedown" && e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return true;
         return false;
       }
       function down(e) {
         if (isRepeatDown(e)) return;
+        // A new finger-down always starts a fresh hold, even if a previous drag
+        // never got a pointerup after the week view re-rendered.
+        if (e.type === "touchstart" && (pending || drag)) {
+          cancelPending();
+          if (drag) finish(false);
+        }
         const card = e.target.closest && e.target.closest('.week-half[data-movable], .week-status[data-movable], .month-cell[data-movable]');
         suppressClick = false;
         if (!card || drag) return;
+        clearSelection();
         const p = point(e);
         pending = { card, x: p.x, y: p.y, timer: setTimeout(() => { const c = pending && pending.card; const q = pending; pending = null; if (c) start(c, { x: q.lx || q.x, y: q.ly || q.y }); }, HOLD_MS) };
         if (e.pointerId != null && card.setPointerCapture) {
@@ -14210,7 +14235,13 @@
       view.addEventListener("mousedown", down);
       document.addEventListener("mousemove", moved);
       document.addEventListener("mouseup", up);
-      view.addEventListener("contextmenu", e => { if (e.target.closest && e.target.closest('.week-half[data-movable], .week-status[data-movable], .month-cell[data-movable]')) e.preventDefault(); });
+      function onRowSelect(e) {
+        if (e.target.closest && e.target.closest("#weeklyView .week-status, #weeklyView .week-half, #weeklyView .week-open, #weeklyView .month-cell")) e.preventDefault();
+      }
+      // Listeners stay on #weeklyView, so they survive innerHTML re-renders after a drop, load-repair, or undo.
+      view.addEventListener("contextmenu", onRowSelect);
+      view.addEventListener("selectstart", onRowSelect);
+      document.addEventListener("selectionchange", () => { if (pending || drag) clearSelection(); });
       view.addEventListener("click", e => {
         if (suppressClick) { e.preventDefault(); e.stopImmediatePropagation(); return; }
         const reset = e.target.closest && e.target.closest('[data-action="reset-week-layout"]');
