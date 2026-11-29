@@ -807,7 +807,9 @@
     .custom-edit-btn { width: 100%; min-height: 44px; }
     .cust-edit { margin: 0 16px 12px; display: grid; gap: 10px; }
     .browse-split[data-cust-movable],
-    .browse-split[data-cust-movable] > summary { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+    .browse-split[data-cust-movable] > summary { touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+    body.cust-day-dragging .browse-split[data-cust-movable],
+    body.cust-day-dragging .browse-split[data-cust-movable] > summary { touch-action: none; }
     .browse-split.cust-drag-source { opacity: 0.35; }
     .browse-split.cust-drop-target { outline: 3px dashed var(--acc); outline-offset: 2px; }
     .cust-drag-ghost { position: fixed; z-index: 90; pointer-events: none; margin: 0; box-sizing: border-box; transform: scale(1.03) rotate(-1deg); box-shadow: 0 12px 28px rgba(0,0,0,0.45); border-radius: 16px; overflow: hidden; background: var(--card-2); -webkit-user-select: none; user-select: none; }
@@ -882,7 +884,11 @@
     #weeklyView .week-status,
     #weeklyView .week-status .week-open,
     #weeklyView .week-half,
-    #weeklyView .month-cell { touch-action: none; }
+    #weeklyView .month-cell { touch-action: pan-y; }
+    body.week-dragging #weeklyView .week-status,
+    body.week-dragging #weeklyView .week-status .week-open,
+    body.week-dragging #weeklyView .week-half,
+    body.week-dragging #weeklyView .month-cell { touch-action: none; }
     .week-status.drag-source, .week-half.drag-source, .month-cell.drag-source { opacity: 0.35; }
 
     .month-cell.drop-target { outline: 3px dashed var(--acc); outline-offset: 1px; }
@@ -921,7 +927,7 @@
     .exercise-row .drag-handle svg { width: 14px; height: 20px; display: block; }
     .exercise-row .remove-ex-btn { position: absolute; top: 6px; right: 6px; width: 30px; height: 30px; min-height: 0; padding: 0; border-radius: 999px; background: transparent; border: 1px solid var(--line); color: var(--mute); font-size: 17px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
     .exercise-row .remove-ex-btn:active { background: var(--card-2); color: var(--text); }
-    .exercise-row[data-ex-row] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+    .exercise-row[data-ex-row] { touch-action: pan-y; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
     .exercise-row.drag-source { opacity: 0.35; }
     .exercise-row.drop-target .exercise-btn,
     .exercise-row.drop-target .exercise-card { outline: 3px dashed var(--acc); outline-offset: 2px; }
@@ -14010,7 +14016,7 @@
     })();
     (function setupExerciseEditing() {
       const list = document.getElementById("exercises");
-      const HOLD_MS = 420, SLOP = 20;
+      const HOLD_MS = 420, SLOP = 8;
       let pending = null, drag = null, suppressClick = false;
       function point(e) { const t = e.touches ? (e.touches[0] || e.changedTouches[0]) : e; return { x: t.clientX, y: t.clientY }; }
       function rowAt(x, y) {
@@ -14081,14 +14087,19 @@
           start(row, p);
           return;
         }
-        pending = { row, x: p.x, y: p.y, timer: setTimeout(() => { const q = pending; pending = null; if (q) start(q.row, { x: q.lx || q.x, y: q.ly || q.y }); }, HOLD_MS) };
+        pending = { row, x: p.x, y: p.y, scrollY: window.scrollY || 0, scrollX: window.scrollX || 0, timer: setTimeout(() => { const q = pending; pending = null; if (q) start(q.row, { x: q.lx || q.x, y: q.ly || q.y }); }, HOLD_MS) };
+      }
+      function pendingMovedTooFar(p) {
+        if (!pending) return false;
+        const scrolled = Math.abs((window.scrollY || 0) - pending.scrollY) > 0 || Math.abs((window.scrollX || 0) - pending.scrollX) > 0;
+        return scrolled || Math.abs(p.x - pending.x) > SLOP || Math.abs(p.y - pending.y) > SLOP;
       }
       function moved(e) {
         if (!drag && !pending) return;
         const p = point(e);
         if (drag) { if (e.cancelable) e.preventDefault(); move(p); return; }
         pending.lx = p.x; pending.ly = p.y;
-        if (Math.abs(p.x - pending.x) > SLOP || Math.abs(p.y - pending.y) > SLOP) cancelPending();
+        if (pendingMovedTooFar(p)) cancelPending();
       }
       function up(e) {
         cancelPending();
@@ -14098,6 +14109,7 @@
       document.addEventListener("touchmove", moved, { passive: false });
       document.addEventListener("touchend", up, { passive: false });
       document.addEventListener("touchcancel", () => { cancelPending(); finish(false); });
+      window.addEventListener("scroll", () => { if (pending && !drag) cancelPending(); }, { passive: true, capture: true });
       list.addEventListener("mousedown", down);
       document.addEventListener("mousemove", moved);
       document.addEventListener("mouseup", up);
@@ -14140,8 +14152,8 @@
     })();
     (function setupWeekDrag() {
       const view = document.getElementById("weeklyView");
-      const HOLD_MS = 420, SLOP = 10;
-      let pending = null, drag = null, suppressClick = false;
+      const HOLD_MS = 420, SLOP = 8;
+      let pending = null, drag = null, suppressClick = false, holdPointer = null;
       function point(e) { const t = e.touches ? (e.touches[0] || e.changedTouches[0]) : e; return { x: t.clientX, y: t.clientY }; }
       function cardAt(x, y) {
         const el = document.elementFromPoint(x, y);
@@ -14176,6 +14188,9 @@
         card.classList.add("drag-source");
         document.body.classList.add("week-dragging");
         clearSelection();
+        if (holdPointer && holdPointer.el && holdPointer.el.setPointerCapture) {
+          try { holdPointer.el.setPointerCapture(holdPointer.id); } catch (err) {}
+        }
         drag = { card, ghost, dx: p.x - r.left, dy: p.y - r.top, from: card.dataset.stamp, plan: card.dataset.plan || "", target: null };
         if (navigator.vibrate) { try { navigator.vibrate(15); } catch (err) {} }
       }
@@ -14198,6 +14213,10 @@
         drag.card.classList.remove("drag-source");
         clearTarget();
         document.body.classList.remove("week-dragging");
+        if (holdPointer && holdPointer.el && holdPointer.el.releasePointerCapture) {
+          try { holdPointer.el.releasePointerCapture(holdPointer.id); } catch (err) {}
+        }
+        holdPointer = null;
         const from = drag.from;
         drag = null;
         suppressClick = true;
@@ -14232,28 +14251,31 @@
         if (!card || drag) return;
         clearSelection();
         const p = point(e);
-        pending = { card, x: p.x, y: p.y, timer: setTimeout(() => { const c = pending && pending.card; const q = pending; pending = null; if (c) start(c, { x: q.lx || q.x, y: q.ly || q.y }); }, HOLD_MS) };
-        if (e.pointerId != null && card.setPointerCapture) {
-          try { card.setPointerCapture(e.pointerId); } catch (err) {}
-        }
+        holdPointer = (e.pointerId != null) ? { id: e.pointerId, el: card } : null;
+        pending = { card, x: p.x, y: p.y, scrollY: window.scrollY || 0, scrollX: window.scrollX || 0, timer: setTimeout(() => { const c = pending && pending.card; const q = pending; pending = null; if (c) start(c, { x: q.lx || q.x, y: q.ly || q.y }); }, HOLD_MS) };
+      }
+      function pendingMovedTooFar(p) {
+        if (!pending) return false;
+        const scrolled = Math.abs((window.scrollY || 0) - pending.scrollY) > 0 || Math.abs((window.scrollX || 0) - pending.scrollX) > 0;
+        return scrolled || Math.abs(p.x - pending.x) > SLOP || Math.abs(p.y - pending.y) > SLOP;
       }
       function moved(e) {
         const p = point(e);
         if (drag) { if (e.cancelable) e.preventDefault(); move(p); return; }
         if (pending) {
-          if (e.cancelable) e.preventDefault();
           pending.lx = p.x; pending.ly = p.y;
-          if (Math.abs(p.x - pending.x) > SLOP || Math.abs(p.y - pending.y) > SLOP) cancelPending();
+          if (pendingMovedTooFar(p)) cancelPending();
         }
       }
       function up(e) {
         cancelPending();
         if (drag) { if (e.cancelable) e.preventDefault(); finish(true); }
       }
-      view.addEventListener("touchstart", down, { passive: false });
+      view.addEventListener("touchstart", down, { passive: true });
       document.addEventListener("touchmove", moved, { passive: false });
       document.addEventListener("touchend", up, { passive: false });
       document.addEventListener("touchcancel", () => { cancelPending(); finish(false); });
+      window.addEventListener("scroll", () => { if (pending && !drag) cancelPending(); }, { passive: true, capture: true });
       view.addEventListener("pointerdown", down);
       document.addEventListener("pointermove", moved, { passive: false });
       document.addEventListener("pointerup", up);
@@ -14276,7 +14298,7 @@
       window.__weekDrag = { start, move, finish, down, moved, up };
     })();
     (function setupCustomDayDrag() {
-      const HOLD_MS = 420, SLOP = 10;
+      const HOLD_MS = 420, SLOP = 8;
       let pending = null, drag = null, suppressClick = false;
       function point(e) { const t = e.touches ? (e.touches[0] || e.changedTouches[0]) : e; return { x: t.clientX, y: t.clientY }; }
       function blocked(t) {
@@ -14372,12 +14394,17 @@
         const card = e.target.closest && e.target.closest('#exercisesBrowseBody [data-program="custom"] details.browse-split[data-cust-movable]');
         if (!card) return;
         const p = point(e);
-        pending = { card, x: p.x, y: p.y, timer: setTimeout(() => { const hold = pending; pending = null; if (hold) start(hold.card, { x: hold.x, y: hold.y }); }, HOLD_MS) };
+        pending = { card, x: p.x, y: p.y, scrollY: window.scrollY || 0, scrollX: window.scrollX || 0, timer: setTimeout(() => { const hold = pending; pending = null; if (hold) start(hold.card, { x: hold.x, y: hold.y }); }, HOLD_MS) };
+      }
+      function pendingMovedTooFar(p) {
+        if (!pending) return false;
+        const scrolled = Math.abs((window.scrollY || 0) - pending.scrollY) > 0 || Math.abs((window.scrollX || 0) - pending.scrollX) > 0;
+        return scrolled || Math.abs(p.x - pending.x) > SLOP || Math.abs(p.y - pending.y) > SLOP;
       }
       function moved(e) {
         const p = point(e);
         if (pending) {
-          if (Math.abs(p.x - pending.x) > SLOP || Math.abs(p.y - pending.y) > SLOP) cancelPending();
+          if (pendingMovedTooFar(p)) cancelPending();
           return;
         }
         if (drag) { if (e.cancelable) e.preventDefault(); move(p); }
@@ -14389,6 +14416,7 @@
       document.addEventListener("touchstart", down, { passive: true, capture: true });
       document.addEventListener("mousedown", down, true);
       document.addEventListener("touchmove", moved, { passive: false });
+      window.addEventListener("scroll", () => { if (pending && !drag) cancelPending(); }, { passive: true, capture: true });
       document.addEventListener("mousemove", moved);
       document.addEventListener("touchend", up);
       document.addEventListener("touchcancel", () => { cancelPending(); if (drag) finish(false); });
