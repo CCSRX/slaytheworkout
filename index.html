@@ -4405,6 +4405,10 @@
         }
         if (typeof item.updatedAt === "string" && Number.isFinite(Date.parse(item.updatedAt))) session.updatedAt = item.updatedAt;
         if (item.markedDone === true) session.markedDone = true;
+        if (Array.isArray(item.removedIds)) {
+          const seen = new Set();
+          session.removedIds = item.removedIds.filter(id => typeof id === "string" && id && !seen.has(id) && seen.add(id));
+        }
         const started = normalizeStartedAt(item.startedAt);
         if (started && (!session.startedAt || Date.parse(started) < Date.parse(session.startedAt))) session.startedAt = started;
         historyExercises(item.day).forEach(ex => {
@@ -4521,15 +4525,221 @@
         .sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt.localeCompare(a.updatedAt) || state.sessions.indexOf(b) - state.sessions.indexOf(a));
     }
 
+    function todayStamp() {
+      return fileStamp(clockNow());
+    }
+
+    function stampFromIso(iso) {
+      const started = normalizeStartedAt(iso);
+      if (!started) return "";
+      const ms = Date.parse(started);
+      return Number.isFinite(ms) ? fileStamp(new Date(ms)) : "";
+    }
+
+    function nextStamp(stamp) {
+      if (!validLocalDate(stamp)) return "";
+      return fileStamp(addCalendarDays(new Date(stamp + "T12:00:00"), 1));
+    }
+
+    function prevStamp(stamp) {
+      if (!validLocalDate(stamp)) return "";
+      return fileStamp(addCalendarDays(new Date(stamp + "T12:00:00"), -1));
+    }
+
+    function sessionStartStamp(session) {
+      if (!session) return "";
+      return stampFromIso(session.startedAt) || session.date || "";
+    }
+
+    function sessionTouchIso(session) {
+      if (!session) return "";
+      return normalizeStartedAt(session.startedAt) || (session.updatedAt && Number.isFinite(Date.parse(session.updatedAt)) ? session.updatedAt : "") || "";
+    }
+
+    function hoursApart(a, b) {
+      const msA = Date.parse(a), msB = Date.parse(b);
+      if (!Number.isFinite(msA) || !Number.isFinite(msB)) return Infinity;
+      return Math.abs(msA - msB) / 36e5;
+    }
+
+    function loggedExerciseIds(session) {
+      return Object.keys((session && session.exercises) || {}).filter(id => session.exercises[id] && Array.isArray(session.exercises[id].sets) && session.exercises[id].sets.some(setHasReps));
+    }
+
+    function looksLikeOvernightContinuation(earlier, later) {
+      if (!earlier || !later || earlier === later) return false;
+      if (earlier.day !== later.day || sessionProgram(earlier) !== sessionProgram(later)) return false;
+      if (later.date !== nextStamp(earlier.date)) return false;
+      const laterStart = stampFromIso(later.startedAt);
+      if (laterStart && laterStart === earlier.date) return true;
+      if (laterStart && laterStart === later.date) {
+        const d = new Date(normalizeStartedAt(later.startedAt));
+        if (Number.isFinite(d.getTime()) && d.getHours() < 12) return true;
+      }
+      const earlierTouch = sessionTouchIso(earlier);
+      const laterTouch = sessionTouchIso(later);
+      if (earlierTouch && laterTouch && hoursApart(earlierTouch, laterTouch) <= 18) return true;
+      const a = loggedExerciseIds(earlier);
+      const b = loggedExerciseIds(later);
+      if (!a.length || !b.length) return false;
+      const uniqueB = b.filter(id => a.indexOf(id) < 0);
+      // Later session mostly adds lifts the earlier one doesn't have — a split workout, not a second full day.
+      return uniqueB.length >= 1 && uniqueB.length >= Math.ceil(b.length / 2);
+    }
+
+    function mergeSessionExercises(target, source) {
+      if (!target || !source || !source.exercises) return;
+      if (!target.exercises) target.exercises = {};
+      Object.keys(source.exercises).forEach(id => {
+        const incoming = source.exercises[id];
+        if (!incoming || !Array.isArray(incoming.sets) || !incoming.sets.some(setHasReps)) return;
+        const existing = target.exercises[id];
+        const existingCount = existing && Array.isArray(existing.sets) ? existing.sets.filter(setHasReps).length : 0;
+        const incomingCount = incoming.sets.filter(setHasReps).length;
+        if (!existing || incomingCount > existingCount) target.exercises[id] = incoming;
+      });
+      const removed = new Set([].concat(target.removedIds || [], source.removedIds || []));
+      if (removed.size) target.removedIds = Array.from(removed);
+      if (source.markedDone === true) target.markedDone = true;
+      const startA = normalizeStartedAt(target.startedAt);
+      const startB = normalizeStartedAt(source.startedAt);
+      if (startB && (!startA || Date.parse(startB) < Date.parse(startA))) target.startedAt = startB;
+      if (typeof source.updatedAt === "string" && (!target.updatedAt || source.updatedAt > target.updatedAt)) target.updatedAt = source.updatedAt;
+    }
+
+    function attachSessionToStartDate(session) {
+      if (!session) return false;
+      const start = stampFromIso(session.startedAt);
+      if (!start || start === session.date || !validLocalDate(start)) return false;
+      // Only pull a next-morning spill back onto the start date, never jump sessions farther back.
+      if (session.date !== nextStamp(start)) return false;
+      session.date = start;
+      return true;
+    }
+
+    function repairOvernightSessions() {
+      if (!Array.isArray(state.sessions) || !state.sessions.length) return false;
+      let changed = false;
+      state.sessions.forEach(session => {
+        if (attachSessionToStartDate(session)) changed = true;
+      });
+      const list = state.sessions.slice();
+      for (let i = 0; i < list.length; i += 1) {
+        const later = list[i];
+        if (!later) continue;
+        const earlier = list.find(s => s && s !== later && looksLikeOvernightContinuation(s, later));
+        if (!earlier) continue;
+        mergeSessionExercises(earlier, later);
+        const idx = state.sessions.indexOf(later);
+        if (idx >= 0) state.sessions.splice(idx, 1);
+        const li = list.indexOf(later);
+        if (li >= 0) list[li] = null;
+        changed = true;
+      }
+      if (changed && state.logDates) {
+        state.sessions.forEach(session => {
+          const dates = state.logDates[session.day];
+          if (!dates) return;
+          loggedExerciseIds(session).forEach(id => {
+            if (dates[id] && dates[id] === nextStamp(session.date)) dates[id] = session.date;
+          });
+        });
+      }
+      state.sessions.forEach(session => {
+        if (session.markedDone) return;
+        if (dayCompleteOnDate(session.day, session.date)) {
+          session.markedDone = true;
+          changed = true;
+        }
+      });
+      return changed;
+    }
+
+    function sessionExercisesComplete(session) {
+      if (!session || !sessionHasSets(session)) return false;
+      const removed = sessionRemovedIds(session);
+      const required = dayExercises(session.day).filter(exercise => !removed.has(exercise.id));
+      if (!required.length) return false;
+      return required.every(exercise => exerciseSetsComplete(displayExercise(exercise), session.exercises[exercise.id] && session.exercises[exercise.id].sets));
+    }
+
+    function findOpenSession(day, exerciseId) {
+      const today = todayStamp();
+      const yesterday = prevStamp(today);
+      const v = exerciseId ? variantInfo(day, exerciseId) : null;
+      const compatible = item => selectedSession(item) && item.day === day && (!exerciseId || !item.exercises[exerciseId] || entryVariant(item.exercises[exerciseId], exerciseId) === v.id);
+      const todays = state.sessions.filter(item => compatible(item) && item.date === today);
+      if (todays.length) return todays[todays.length - 1];
+      const yesterdays = state.sessions.filter(item => compatible(item) && item.date === yesterday && sessionHasSets(item));
+      for (let i = yesterdays.length - 1; i >= 0; i -= 1) {
+        const session = yesterdays[i];
+        // A finished workout stays on yesterday; a new day starts a new session.
+        if (session.markedDone || sessionExercisesComplete(session)) continue;
+        const start = sessionTouchIso(session);
+        if (start && hoursApart(start, clockNow().toISOString()) <= 18) return session;
+        if (clockNow().getHours() < 12) return session;
+      }
+      return null;
+    }
+
+    function openSessionDate(day) {
+      const open = findOpenSession(day, null);
+      return (open && open.date) || todayStamp();
+    }
+
+    function sessionRemovedIds(session) {
+      const ids = new Set();
+      (session && session.removedIds || []).forEach(id => { if (typeof id === "string" && id) ids.add(id); });
+      return ids;
+    }
+
+    function markExerciseRemovedFromSession(dayKey, id) {
+      const open = findOpenSession(dayKey, null);
+      const today = todayStamp();
+      const targets = state.sessions.filter(session => {
+        if (!selectedSession(session) || session.day !== dayKey) return false;
+        if (open && session === open) return true;
+        return session.date === today || session.date === openSessionDate(dayKey);
+      });
+      if (open && targets.indexOf(open) < 0) targets.push(open);
+      targets.forEach(session => {
+        const ids = sessionRemovedIds(session);
+        ids.add(id);
+        session.removedIds = Array.from(ids);
+      });
+    }
+
+    function sessionsForDone(dayKey, dateStamp) {
+      return (state.sessions || []).filter(item => {
+        if (!(item.day === dayKey && selectedSession(item))) return false;
+        if (item.date === dateStamp) return true;
+        return sessionStartStamp(item) === dateStamp && item.date === nextStamp(dateStamp);
+      });
+    }
+
+    function requiredExercisesForDate(dayKey, dateStamp) {
+      const removed = new Set();
+      sessionsForDone(dayKey, dateStamp).forEach(session => {
+        sessionRemovedIds(session).forEach(id => removed.add(id));
+      });
+      return dayExercises(dayKey).filter(exercise => !removed.has(exercise.id));
+    }
+
+    function sessionMarkedDone(dayKey, dateStamp) {
+      return sessionsForDone(dayKey, dateStamp).some(session => session.markedDone === true && sessionHasSets(session));
+    }
+
     function upsertExerciseSession(day, exerciseId) {
-      const today = fileStamp(new Date());
+      const today = todayStamp();
       const v = variantInfo(day, exerciseId);
       // A different variant of this slot logged earlier today keeps its own session entry.
-      let session = state.sessions.find(item => item.date === today && item.day === day && selectedSession(item) && (!item.exercises[exerciseId] || entryVariant(item.exercises[exerciseId], exerciseId) === v.id));
+      // Sets logged after midnight stay on the session that started last night.
+      let session = findOpenSession(day, exerciseId);
       if (!session) {
-        session = { date: today, day: day, program: state.program, updatedAt: "", startedAt: new Date().toISOString(), exercises: {} };
+        session = { date: today, day: day, program: state.program, updatedAt: "", startedAt: clockNow().toISOString(), exercises: {} };
         state.sessions.push(session);
       }
+      if (!session.startedAt) session.startedAt = clockNow().toISOString();
       // Array order breaks equal-timestamp ties (including imported/offline sessions).
       state.sessions = state.sessions.filter(item => item !== session);
       state.sessions.push(session);
@@ -4542,10 +4752,11 @@
         variantName: v.name
       };
       if (!state.logDates[day]) state.logDates[day] = {};
-      state.logDates[day][exerciseId] = today;
+      state.logDates[day][exerciseId] = session.date || today;
       if (!state.logVariants || typeof state.logVariants !== "object") state.logVariants = {};
       if (!state.logVariants[day]) state.logVariants[day] = {};
       state.logVariants[day][exerciseId] = v.id;
+      if (dayCompleteOnDate(day, session.date || today)) session.markedDone = true;
       checkAchievements({ notify: true });
     }
 
@@ -4557,11 +4768,15 @@
         state.logs[day][exerciseId] = emptyExerciseLog(ready);
       }
       syncLogVariant(day, exerciseId);
-      const today = fileStamp(new Date());
+      const today = todayStamp();
+      const openDate = openSessionDate(day);
       if (!state.logDates[day]) state.logDates[day] = {};
       const previous = state.logDates[day][exerciseId];
       const rows = state.logs[day][exerciseId];
-      if (previous && previous !== today) {
+      // Still the same workout after midnight: keep last night's sets and date.
+      if (previous && previous !== today && openDate && previous === openDate) {
+        state.logDates[day][exerciseId] = openDate;
+      } else if (previous && previous !== today) {
         // Preserve the last legacy/v2 log before rolling over; never copy its reps into today.
         const v = variantInfo(day, exerciseId);
         if (rows.some(setHasReps) && !state.sessions.some(s => s.date === previous && s.day === day && s.exercises[exerciseId] && entryVariant(s.exercises[exerciseId], exerciseId) === v.id)) {
@@ -4589,7 +4804,7 @@
           applyExerciseWeight(day, exerciseId, plannedStartingWeight(ex, lastEntry.sets, lastEntry.programmedSets || visibleSets(ex)));
         }
       }
-      state.logDates[day][exerciseId] = today;
+      state.logDates[day][exerciseId] = (previous && previous === openDate) ? openDate : today;
     }
 
     function sessionHasSets(session) {
@@ -4602,17 +4817,22 @@
 
     function setsForDate(dayKey, dateStamp) {
       const setsByExercise = {};
-      state.sessions.filter(item => item.date === dateStamp && item.day === dayKey && selectedSession(item)).forEach(session => {
-        ROUTINE[dayKey].forEach(exercise => {
+      sessionsForDone(dayKey, dateStamp).forEach(session => {
+        Object.keys(session.exercises || {}).forEach(id => {
+          if (session.exercises[id] && session.exercises[id].sets && session.exercises[id].sets.some(setHasReps)) setsByExercise[id] = session.exercises[id].sets;
+        });
+        (ROUTINE[dayKey] || []).forEach(exercise => {
           if (session.exercises[exercise.id] && session.exercises[exercise.id].sets.some(setHasReps)) setsByExercise[exercise.id] = session.exercises[exercise.id].sets;
         });
       });
-      const today = fileStamp(new Date());
-      if (dateStamp === today && ROUTINE[dayKey]) {
+      const today = todayStamp();
+      if (ROUTINE[dayKey]) {
         ROUTINE[dayKey].forEach(exercise => {
           const rows = state.logs[dayKey] && state.logs[dayKey][exercise.id];
           const date = state.logDates[dayKey] && state.logDates[dayKey][exercise.id];
-          if (date === today && rows) setsByExercise[exercise.id] = rows;
+          if (rows && rows.some(setHasReps) && (date === dateStamp || (date === today && (dateStamp === today || dateStamp === prevStamp(today))))) {
+            setsByExercise[exercise.id] = rows;
+          }
         });
       }
       return setsByExercise;
@@ -4628,7 +4848,8 @@
       if (!dayKey || !dayOrder().includes(dayKey)) return false;
       const setsByExercise = setsForDate(dayKey, dateStamp);
       let need = 0, have = 0, anyCompound = false, compoundsDone = true;
-      dayExercises(dayKey).forEach(exercise => {
+      // Removed lifts (from this session or the day) do not count toward Done — same list as the completion pop-up.
+      requiredExercisesForDate(dayKey, dateStamp).forEach(exercise => {
         const count = visibleSets(displayExercise(exercise));
         const rows = setsByExercise[exercise.id] || [];
         let got = 0;
@@ -4654,7 +4875,7 @@
 
     // Which program workout (if any) was completed on this date.
     function workoutOnDate(dateStamp) {
-      const done = dayOrder().filter((day, i, arr) => arr.indexOf(day) === i && dayCompleteOnDate(day, dateStamp));
+      const done = dayOrder().filter((day, i, arr) => arr.indexOf(day) === i && (dayCompleteOnDate(day, dateStamp) || sessionMarkedDone(day, dateStamp)));
       if (!done.length) return null;
       return done.sort((a, b) => loggedSetCountOnDate(b, dateStamp) - loggedSetCountOnDate(a, dateStamp))[0];
     }
@@ -6552,8 +6773,8 @@
     }
 
     function dayLogsComplete(dayKey) {
-      const list = dayExercises(dayKey);
-      if (list.length) return list.every(ex => doneToday(dayKey, ex));
+      const date = openSessionDate(dayKey);
+      if (requiredExercisesForDate(dayKey, date).length) return dayCompleteOnDate(dayKey, date);
       return dayHasLoggedWorkToday(dayKey);
     }
 
@@ -6581,7 +6802,7 @@
         }).join("");
       }
       document.getElementById("dayCompleteTitle").textContent = DAY_META[dayKey].name + " done!";
-      document.getElementById("dayCompleteSub").textContent = displaySessionDate(fileStamp(new Date())) + " · nice work.";
+      document.getElementById("dayCompleteSub").textContent = displaySessionDate(openSessionDate(dayKey)) + " · nice work.";
       document.getElementById("dayCompleteList").innerHTML = items;
       checkAchievements({ notify: true });
       fillDayCompleteAchievements();
@@ -6679,6 +6900,7 @@
       removeConfirmId = null;
       if (activeExerciseId === id) activeExerciseId = null;
       if (state.lastDay === dayKey && state.lastExerciseId === id) state.lastExerciseId = null;
+      markExerciseRemovedFromSession(dayKey, id);
       commitDayList(dayKey, ROUTINE[dayKey].filter(ex => ex.id !== id));
     }
 
@@ -7236,8 +7458,11 @@
     // The one way into a day from home: week strip (incl. Next up), today card, bottom-nav Log.
     // Sets count as done only if they were logged today (older rows wait for their day to roll over).
     function doneToday(dayKey, exercise) {
-      const today = fileStamp(new Date());
-      return !!(state.logDates[dayKey] && state.logDates[dayKey][exercise.id] === today && exerciseSetsComplete(displayExercise(exercise), state.logs[dayKey][exercise.id]));
+      const date = openSessionDate(dayKey);
+      const rows = (setsForDate(dayKey, date) || {})[exercise.id];
+      if (exerciseSetsComplete(displayExercise(exercise), rows)) return true;
+      const today = todayStamp();
+      return !!(state.logDates[dayKey] && (state.logDates[dayKey][exercise.id] === today || state.logDates[dayKey][exercise.id] === date) && exerciseSetsComplete(displayExercise(exercise), state.logs[dayKey][exercise.id]));
     }
 
     // Which exercise entering this day would reopen, or null for the plain list (v162). Pure: changes nothing.
@@ -13666,6 +13891,7 @@
     // First run = nothing saved at all (v154). Read before anything below can save.
     const FIRST_RUN = (function () { try { return !localStorage.getItem(STORAGE_KEY); } catch (error) { return false; } })();
     const state = loadState();
+    if (repairOvernightSessions()) saveState();
     checkAchievements({ notify: false });
     let view = "home";
     let activeExerciseId = null;
