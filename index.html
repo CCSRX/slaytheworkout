@@ -7201,6 +7201,15 @@
       return dayHasLoggedWorkToday(dayKey);
     }
 
+    // Live = today's log, or the open session that started last night. Past reviews should not start rest.
+    function isLiveWorkoutLog(day, exerciseId) {
+      const today = todayStamp();
+      const open = openSessionDate(day) || today;
+      const logDate = state.logDates && state.logDates[day] && state.logDates[day][exerciseId];
+      if (logDate && logDate !== today && logDate !== open) return false;
+      return true;
+    }
+
     function maybeOfferDayComplete(dayKey, wasComplete) {
       if (wasComplete || view !== "workout") return;
       if (dayLogsComplete(dayKey)) showDayComplete(dayKey);
@@ -15743,12 +15752,13 @@
       currentSetIndex = firstOpenSetIndex(exercise);
       render();
       const nowComplete = exerciseSetsComplete(displayExercise(exercise), rows);
-      // No rest after correcting a logged set; no rest once the programmed sets are all done.
-      if (!correctingLoggedSet) {
-        if (nowComplete) skipRestTimer();
-        else startRestTimer();
-      }
-      if (!wasComplete && nowComplete && !dayWasComplete && dayLogsComplete(activeLogDay())) showDayComplete(activeLogDay());
+      const dayNowComplete = dayLogsComplete(logDay);
+      const willShowDone = !wasComplete && nowComplete && !dayWasComplete && dayNowComplete;
+      // Auto-start rest after each new set, using the current preset. Restart if it is already running.
+      // No rest when this set finishes the workout (done pop-up), when editing a logged or past set, or when removing a set.
+      if (willShowDone) skipRestTimer();
+      else if (!correctingLoggedSet && isLiveWorkoutLog(logDay, exerciseId)) startRestTimer();
+      if (willShowDone) showDayComplete(logDay);
     }
     document.getElementById("dayCompleteDone").addEventListener("click", () => {
       document.getElementById("dayComplete").hidden = true;
