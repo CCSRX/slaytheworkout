@@ -1811,6 +1811,108 @@
       .slayer-ring-progress, .slayer-ring-dot, .slayer-ring-trail { filter: none; }
       .slayer-orb.is-empty { filter: brightness(0.72); }
     }
+
+    /* v292: visual polish — spacing, type, tap feedback, toasts, empty states. */
+    .summary-screen h1,
+    .ach-screen h1,
+    #exercisesBrowseScreen h1,
+    .extra-screen h1,
+    .history-screen h1,
+    .sleep-screen h1,
+    .breathing-screen h1 {
+      color: var(--text);
+      line-height: 1.05;
+    }
+    .data-btn, .nav-button, .exercise-btn, .length-switch, .program-option,
+    .ob-option, .equipment-toggle, .today-shortcut-btn, .settings-btn,
+    .settings-close, .home-back, .preview-btn, .swap-btn, .remove-ex-btn,
+    .rep-btn, .extra-tile .extra-icon, .sleep-choice, .cust-swatch,
+    .browse-add-btn, .browse-edit-toggle, .browse-lib-item, .hd-primary,
+    .month-cell, .week-open, .rest-presets button, .rest-actions button,
+    .breath-mode button, .unit-switch .data-btn {
+      transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease, filter 0.16s ease, box-shadow 0.16s ease, opacity 0.16s ease;
+    }
+    .extra-tile .extra-icon { transition: transform 0.16s ease, background-color 0.16s ease, border-color 0.16s ease, filter 0.16s ease; }
+    .nav-button:active { filter: brightness(1.14); }
+    .nav-button[aria-current="page"]:active { filter: brightness(0.94); }
+    .month-cell:active, .week-open:active { filter: brightness(1.08); }
+    .program-option:active, .ob-option:active { filter: brightness(1.08); }
+    .equipment-toggle:active { filter: brightness(1.08); }
+    .extra-tile:active .extra-icon { transform: scale(0.96); }
+    .browse-split > summary:active, .browse-lib-item:active, .sleep-choice:active { filter: brightness(1.06); }
+    .length-switch, .breath-mode button, .browse-add-groups button { transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease, filter 0.16s ease; }
+    body.week-dragging .week-open,
+    body.week-dragging .month-cell,
+    body.cust-day-dragging .browse-split,
+    body.ex-dragging .exercise-card {
+      transition: none;
+    }
+    .month-grid { gap: 5px; }
+    .month-cell { border-radius: 12px; min-height: 56px; }
+    .month-cell .month-work { font-size: 10px; line-height: 1.15; }
+    .week-status.workout span, .week-status.workout .week-dow { opacity: 0.82; }
+    .week-status.week-split .week-meta .week-work,
+    .week-status.week-split .week-work {
+      font-size: 11px;
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .insight-empty {
+      margin: 12px 0 16px;
+      padding: 16px 14px;
+      text-align: center;
+      background: var(--card-2);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      color: var(--mute);
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 1.45;
+    }
+    .hd-primary { border-radius: 14px; }
+    .hd-ex { gap: 6px; }
+    .exercise-card { padding: 12px 14px 14px; }
+    .extra-tile > span:last-child {
+      text-align: center;
+      line-height: 1.2;
+      font-size: 13px;
+      font-weight: 800;
+      min-height: 2.4em;
+    }
+    .achievement-toast {
+      bottom: calc(var(--nav-height) + 16px + var(--sab, 0px));
+    }
+    body.rest-open .achievement-toast,
+    body.rest-open .app-toast {
+      bottom: calc(var(--nav-height) + 16px + var(--sab, 0px) + 56px);
+    }
+    .week-drag-hint { max-width: min(260px, calc(100vw - 32px)); padding: 10px 12px 8px; }
+    .settings-panel { padding-bottom: 20px; }
+    .bottom-nav { box-shadow: 0 -6px 18px rgba(0,0,0,0.18); }
+    body[data-theme="light"] .bottom-nav { box-shadow: 0 -6px 18px rgba(16,24,32,0.06); }
+    body[data-theme="light"] .weekly-view,
+    body[data-theme="light"] .today-shortcut-btn,
+    body[data-theme="light"] .exercise-card,
+    body[data-theme="light"] .history-session,
+    body[data-theme="light"] .settings-panel {
+      box-shadow: 0 1px 2px rgba(16,24,32,0.06);
+    }
+    body.rest-open { padding-bottom: calc(24px + var(--nav-height) + var(--sab) + 64px); }
+    .today-shortcut-label { opacity: 0.8; }
+    @media (prefers-reduced-motion: reduce) {
+      .data-btn, .nav-button, .exercise-btn, .length-switch, .program-option,
+      .ob-option, .equipment-toggle, .today-shortcut-btn, .settings-btn,
+      .settings-close, .home-back, .preview-btn, .swap-btn, .remove-ex-btn,
+      .rep-btn, .extra-tile .extra-icon, .sleep-choice, .cust-swatch,
+      .browse-add-btn, .browse-edit-toggle, .browse-lib-item, .hd-primary,
+      .month-cell, .week-open, .rest-presets button, .rest-actions button,
+      .breath-mode button, .unit-switch .data-btn {
+        transition: none;
+      }
+    }
   </style>
 </head>
 <body>
@@ -5617,6 +5719,16 @@
       return new Date(date + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(year ? { year: "numeric" } : {}) });
     }
 
+    function displayWeekRange(monday, sunday) {
+      const mon = new Date(fileStamp(monday) + "T12:00:00");
+      const sun = new Date(fileStamp(sunday) + "T12:00:00");
+      const sameMonth = mon.getMonth() === sun.getMonth() && mon.getFullYear() === sun.getFullYear();
+      const sameYear = mon.getFullYear() === sun.getFullYear();
+      if (sameMonth) return mon.getDate() + "–" + sun.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+      if (sameYear) return mon.toLocaleDateString("en-GB", { day: "numeric", month: "short" }) + " – " + sun.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+      return displaySessionDate(fileStamp(monday)) + " – " + displaySessionDate(fileStamp(sunday));
+    }
+
     const MUSCLE_ORDER = [
       { id: "chest", name: "Chest", color: "#ff6b4a" },
       { id: "shoulders", name: "Shoulders", color: "#ff8a4a" },
@@ -6121,7 +6233,7 @@
       }).join("");
       const nextName = nextSlot ? nextSlot.name : DAY_META[week.next].name;
       const nextDayKey = nextSlot ? nextSlot.dayKey : week.next;
-      document.getElementById("weeklyView").innerHTML = '<h2>This week</h2><p class="week-dates">Mon–Sun · ' + displaySessionDate(fileStamp(week.monday), false) + ' – ' + displaySessionDate(fileStamp(week.sunday)) + '</p>' +
+      document.getElementById("weeklyView").innerHTML = '<h2>This week</h2><p class="week-dates">Mon–Sun · ' + displayWeekRange(week.monday, week.sunday) + '</p>' +
         '<p class="next-up">' + (resumeTarget(nextDayKey) ? 'Resume' : 'Next up') + ': ' + nextName + '</p><div class="week-strip">' + cards + '</div>' + homeInsightHtml() + '<p class="program-hint" id="programHint">' + escapeHtml(PROGRAMS[state.program].name) + ' · change in Settings</p><p class="week-note">Tap a day to open it. Press and hold, then drag to move a workout or rest day. Drop a workout on a past day to plan next week — that day keeps what you did, and a Next week half shows the new plan. Work shifts stay put. An unfinished workout carries over. If you train a different day than planned, the rest of the week follows your program order.</p>' + (weekLayoutCustomized() ? '<button type="button" class="week-reset" data-action="reset-week-layout">Reset week layout</button>' : '');
     }
 
