@@ -400,6 +400,7 @@
       font-size: 13px;
       line-height: 1.35;
     }
+    .time-hint { display: block; margin-top: 4px; }
     .time-est.on {
       color: var(--acc);
       font-weight: 800;
@@ -1438,6 +1439,9 @@
     .ach-progress { font-size: 12px; color: var(--mute); }
     .achievement-toast { position: fixed; left: 16px; right: 16px; bottom: calc(78px + var(--sab, 0px)); z-index: 60; padding: 12px 14px; border-radius: 16px; border: 1px solid #6a5420; background: var(--card); color: var(--text); box-shadow: 0 8px 18px rgba(0,0,0,0.28); }
     .achievement-toast[hidden] { display: none; }
+    .app-toast { position: fixed; left: 50%; bottom: calc(var(--nav-height, 64px) + 16px + var(--sab, 0px)); transform: translateX(-50%); z-index: 80; max-width: calc(100% - 32px); padding: 10px 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); color: var(--text); font-size: 14px; font-weight: 700; line-height: 1.35; text-align: center; box-shadow: 0 8px 18px rgba(0,0,0,0.28); }
+    .app-toast[hidden] { display: none; }
+    body[data-theme="light"] .app-toast { box-shadow: 0 8px 18px rgba(16,24,32,0.16); }
     .achievement-toast strong { display: block; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: #f0c56a; margin-bottom: 2px; }
     .achievement-toast p { margin: 0; font-size: 15px; font-weight: 750; line-height: 1.35; }
     .achievement-toast.is-glow, .dc-achievements.is-glow { animation: ach-glow 0.9s ease-out; }
@@ -1835,7 +1839,7 @@
             <label for="bodyWeightInput">Body weight</label>
             <span class="bodyweight-field"><input id="bodyWeightInput" type="text" inputmode="decimal" autocomplete="off" placeholder="—" aria-describedby="bodyWeightNote" aria-invalid="false"> <span id="bodyWeightUnit">kg</span></span>
           </div>
-          <p class="settings-help" id="bodyWeightNote">Used for bodyweight lifts in the summary.</p>
+          <p class="settings-help" id="bodyWeightNote">Used for pull-ups, chin-ups, dips and other bodyweight lifts in the summary.</p>
           <span class="settings-label">Equipment</span>
           <p class="settings-help">Off hides exercises that need it.</p>
           <div class="equipment-list" id="equipmentList"></div>
@@ -1847,6 +1851,7 @@
             <button type="button" class="data-btn" id="importBtn">Import logs</button>
           </div>
           <input type="file" id="importFile" accept="application/json,.json" hidden>
+          <p class="settings-help">Export saves a backup file. Import replaces the logs on this device.</p>
           <p class="io-status" id="ioStatus" hidden></p>
         </section>
         <section class="settings-section" aria-labelledby="appTitle">
@@ -1938,7 +1943,7 @@
     <header>
       <p class="eyebrow">Your training</p>
       <h1>Exercises</h1>
-      <p class="history-note" id="exercisesBrowseNote">Every split and workout, with sets and reps. Tap an exercise to open its card and log or edit sets.</p>
+      <p class="history-note" id="exercisesBrowseNote">Every split and workout, with sets and reps. Tap a split or day to open it, then tap an exercise to log or edit sets.</p>
       <div class="breath-mode" id="exercisesBrowseTabs" role="group" aria-label="Exercises view">
         <button type="button" id="exercisesTabSplits" data-browse-tab="splits" aria-pressed="true">Splits</button>
         <button type="button" id="exercisesTabLibrary" data-browse-tab="library" aria-pressed="false">Library</button>
@@ -2003,6 +2008,7 @@
   <div id="achievementDetail" class="ach-detail" hidden>
     <div class="ach-detail-card" id="achievementDetailCard" role="dialog" aria-modal="true"></div>
   </div>
+  <div id="appToast" class="app-toast" hidden role="status" aria-live="polite"></div>
   <div id="achievementToast" class="achievement-toast" hidden>
     <strong>Achievement</strong>
     <p id="achievementToastText"></p>
@@ -3164,7 +3170,7 @@
       note.innerHTML = modes.map(mode => {
         const on = state.lengthMode === mode.id;
         return '<span class="time-est' + (on ? " on" : "") + '"' + (on ? ' aria-current="true"' : "") + ">" + mode.label + ": ~" + estimateMinutes(countSetsForMode(state.currentDay, mode.id)) + " min</span>";
-      }).join(", ");
+      }).join(", ") + '<span class="time-hint"> Shortened drops some isolation work. Super shortened keeps the main lifts.</span>';
     }
 
     function emptySetLog() {
@@ -3382,6 +3388,24 @@
       slotCache.clear();
       state.lastSavedAt = new Date().toISOString();
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    let appToastTimer = 0;
+    function showAppToast(message) {
+      const el = document.getElementById("appToast");
+      if (!el) return;
+      clearTimeout(appToastTimer);
+      if (!message) {
+        el.hidden = true;
+        el.textContent = "";
+        return;
+      }
+      el.textContent = message;
+      el.hidden = false;
+      appToastTimer = setTimeout(function () {
+        el.hidden = true;
+        el.textContent = "";
+      }, 2800);
     }
 
     function showStatus(message, isError) {
@@ -5677,6 +5701,31 @@
       }
     }
 
+    function homeDayStatus(slot, partly, isToday) {
+      if (slot.trained) return "Done";
+      if (partly) return isToday ? "In progress" : "Not finished";
+      if (slot.missed) return "Missed";
+      if (slot.beforeStart) return "";
+      if (slot.dayKey) return slot.movedFrom ? "Moved for work" : "Not yet";
+      return slot.workBlocked ? "Work day" : "Rest day";
+    }
+
+    function weekRowStatus(slot, partly, isToday) {
+      const status = homeDayStatus(slot, partly, isToday);
+      if (status === "Done") return "✓ Done";
+      if (status === "Moved for work") return "Moved · work";
+      if (status === "Work day") return "Work";
+      return status;
+    }
+
+    function weekCompactStatus(slot, partly, isToday) {
+      if (slot.trained) return "✓";
+      if (partly) return isToday ? "Now" : "Not done";
+      if (slot.missed) return "Missed";
+      if (slot.movedFrom) return "Moved";
+      return "";
+    }
+
     function calendarNextUp(slots, today) {
       return slots.find(slot => slot.stamp >= today && slot.dayKey && !slot.trained && !slot.missed) || null;
     }
@@ -5725,18 +5774,19 @@
         const classes = "month-cell" + (trained ? " trained" : "") + (today ? " today" : "") + (slot.dayKey ? " workout" : " rest") + (outside ? " outside" : "");
         const moved = !trained && slot.movedFrom ? ' <span class="month-moved" aria-label="moved for work">↷</span>' : "";
         const inner = '<span class="month-num">' + dayNum + '</span><span class="month-kind">' + escapeHtml(slot.dayKey ? slot.name : (slot.workBlocked ? "Work" : "Rest")) + (mark ? ' <span class="month-mark">' + mark + "</span>" : "") + moved + "</span>" + workTxt;
-        homeSlotByStamp[slot.stamp] = Object.assign({}, slot, { status: trained ? "Done" : (partly ? "Not finished" : (slot.missed ? "Missed" : (slot.dayKey ? (slot.movedFrom ? "Moved for work" : "Not yet") : (slot.workBlocked ? "Work day" : "Rest day")))) });
+        const cellStatus = homeDayStatus(Object.assign({}, slot, { trained: trained }), partly, today);
+        homeSlotByStamp[slot.stamp] = Object.assign({}, slot, { status: cellStatus });
         const weekStart = fileStamp(week.monday);
         const inThisWeek = slot.stamp >= weekStart && slot.stamp <= fileStamp(week.sunday);
         const movable = (inThisWeek && slot.stamp < month.today) || (!trained && slot.stamp >= month.today);
-        return '<button type="button" class="' + classes + '" data-home-day="' + slot.stamp + '" data-stamp="' + slot.stamp + '"' + (movable ? ' data-movable="1"' : '') + (movable ? ' data-drop="1"' : '') + (inThisWeek && slot.stamp < month.today ? ' data-plan="this"' : '') + ' aria-label="' + (slot.dayKey ? slot.name : (slot.workBlocked ? "Work" : "Rest")) + " on " + displaySessionDate(slot.stamp, false) + (trained ? ", done" : "") + ', tap to see and edit"' + colorStyle + ">" + inner + "</button>";
+        return '<button type="button" class="' + classes + '" data-home-day="' + slot.stamp + '" data-stamp="' + slot.stamp + '"' + (movable ? ' data-movable="1"' : '') + (movable ? ' data-drop="1"' : '') + (inThisWeek && slot.stamp < month.today ? ' data-plan="this"' : '') + ' aria-label="' + (slot.dayKey ? slot.name : (slot.workBlocked ? "Work" : "Rest")) + " on " + displaySessionDate(slot.stamp, false) + (cellStatus ? ", " + cellStatus.toLowerCase() : "") + ', tap to open"' + colorStyle + ">" + inner + "</button>";
       }).join("");
       const nextName = nextSlot ? nextSlot.name : DAY_META[week.next].name;
       const nextDayKey = nextSlot ? nextSlot.dayKey : week.next;
       const view = document.getElementById("weeklyView");
       view.setAttribute("aria-label", "This month");
       view.innerHTML = '<h2>This month</h2><p class="week-dates">' + monthLabel + "</p>" +
-        '<p class="next-up">' + (resumeTarget(nextDayKey) ? "Resume" : "Next up") + ": " + nextName + '</p><div class="month-grid">' + headers + cells + '</div>' + homeInsightHtml() + '<p class="program-hint" id="programHint">' + escapeHtml(PROGRAMS[state.program].name) + ' · change in Settings</p><p class="week-note">A check means that day’s workout is done. The outline marks today. Tap a day to see and edit its workout, work and sleep. Press and hold a workout or rest day, then drag it to another date to move it. Work shifts stay on their dates.</p>' + (weekLayoutCustomized() ? '<button type="button" class="week-reset" data-action="reset-week-layout">Reset week layout</button>' : "");
+        '<p class="next-up">' + (resumeTarget(nextDayKey) ? "Resume" : "Next up") + ": " + nextName + '</p><div class="month-grid">' + headers + cells + '</div>' + homeInsightHtml() + '<p class="program-hint" id="programHint">' + escapeHtml(PROGRAMS[state.program].name) + ' · change in Settings</p><p class="week-note">Tap a day to open it. A check means the workout is done. The outline marks today. Press and hold a day in this week, then drag it to move it. Drop a workout on a past day in this week to plan next week. Work shifts stay put.</p>' + (weekLayoutCustomized() ? '<button type="button" class="week-reset" data-action="reset-week-layout">Reset week layout</button>' : "");
     }
 
     let homeSlotByStamp = {};
@@ -5754,7 +5804,9 @@
         }).join("") + "</ul>";
         const typeColor = (DAY_META[slot.dayKey] && DAY_META[slot.dayKey].color) || "";
         const openStyle = typeColor ? ' style="background:' + typeColor + ';color:#101820"' : "";
-        html += '<button type="button" class="data-btn hd-primary"' + openStyle + ' data-hd-open="' + slot.dayKey + '">Open workout to log or edit exercises</button>';
+        const resumeId = resumeTarget(slot.dayKey);
+        const openLabel = slot.status === "Done" ? "Review " + slot.name : (resumeId ? "Resume " + slot.name : "Open " + slot.name);
+        html += '<button type="button" class="data-btn hd-primary"' + openStyle + ' data-hd-open="' + slot.dayKey + '">' + escapeHtml(openLabel) + "</button>";
       } else {
         html += '<p class="hd-line"><strong>' + escapeHtml(slot && slot.workBlocked ? "Work day" : "Rest day") + "</strong><span>No workout planned</span></p>";
         html += '<p class="hd-note">To train on this day, press and hold a workout on the home calendar and drag it here, or drag this rest day onto a workout day.</p>';
@@ -5863,7 +5915,7 @@
         const isNext = !!(slot.dayKey && nextSlot && slot.stamp === nextSlot.stamp);
         const nextWord = isNext && resumeTarget(slot.dayKey) ? "Resume" : "Next up";
         const partly = !trained && slot.stamp <= week.today && partlyTrainedOnDate(slot.stamp);
-        const status = trained ? "✓ Done" : (partly ? (today ? "In progress" : "Not finished") : (slot.missed ? "Missed" : (slot.dayKey ? (slot.movedFrom ? "Moved · work" : "Not yet") : (slot.workBlocked ? "Work" : "Rest day"))));
+        const status = weekRowStatus(Object.assign({}, slot, { trained: trained }), partly, today);
         const previewKey = nextPlan[slotIndex] || null;
         const preview = nextBase[slotIndex] ? Object.assign({}, nextBase[slotIndex], {
           dayKey: previewKey,
@@ -5888,7 +5940,7 @@
         if (showSplit) {
           const pastColor = slot.dayKey && DAY_META[slot.dayKey] ? ' style="background:' + DAY_META[slot.dayKey].color + ';color:#101820"' : "";
           const nextColor = preview.dayKey && DAY_META[preview.dayKey] ? ' style="background:' + DAY_META[preview.dayKey].color + ';color:#101820"' : "";
-          const compactStat = trained ? "✓" : (partly ? (today ? "Now" : "Open") : (slot.missed ? "Missed" : (slot.movedFrom ? "Moved" : "")));
+          const compactStat = weekCompactStatus(Object.assign({}, slot, { trained: trained }), partly, today);
           const statusKey = status.replace("✓ ", "");
           const splitWork = !wsh ? "" : (wsh.type === "work"
             ? '<span class="week-work">' + (isNightShift(wsh) ? "Night " : "Work ") + formatClock(wsh.start) + "–" + formatClock(wsh.end) + (shiftEndsNextDay(wsh) ? " +1" : "") + "</span>"
@@ -5906,7 +5958,7 @@
       const nextName = nextSlot ? nextSlot.name : DAY_META[week.next].name;
       const nextDayKey = nextSlot ? nextSlot.dayKey : week.next;
       document.getElementById("weeklyView").innerHTML = '<h2>This week</h2><p class="week-dates">Mon–Sun · ' + displaySessionDate(fileStamp(week.monday), false) + ' – ' + displaySessionDate(fileStamp(week.sunday)) + '</p>' +
-        '<p class="next-up">' + (resumeTarget(nextDayKey) ? 'Resume' : 'Next up') + ': ' + nextName + '</p><div class="week-strip">' + cards + '</div>' + homeInsightHtml() + '<p class="program-hint" id="programHint">' + escapeHtml(PROGRAMS[state.program].name) + ' · change in Settings</p><p class="week-note">Done means every exercise in the workout has all its sets logged. A workout left unfinished carries over to the next day. Train a different workout than planned and the rest of the week shifts to follow your program’s order from there. Tap a day to see and edit its workout, work and sleep. Press and hold a day, then drag it onto another day to swap them, including rest days. Drop a workout onto a past day to set next week — the past day stays, and a Next week half shows the new plan.</p>' + (weekLayoutCustomized() ? '<button type="button" class="week-reset" data-action="reset-week-layout">Reset week layout</button>' : '');
+        '<p class="next-up">' + (resumeTarget(nextDayKey) ? 'Resume' : 'Next up') + ': ' + nextName + '</p><div class="week-strip">' + cards + '</div>' + homeInsightHtml() + '<p class="program-hint" id="programHint">' + escapeHtml(PROGRAMS[state.program].name) + ' · change in Settings</p><p class="week-note">Tap a day to open it. Press and hold, then drag to move a workout or rest day. Drop a workout on a past day to plan next week — that day keeps what you did, and a Next week half shows the new plan. Work shifts stay put. An unfinished workout carries over. If you train a different day than planned, the rest of the week follows your program order.</p>' + (weekLayoutCustomized() ? '<button type="button" class="week-reset" data-action="reset-week-layout">Reset week layout</button>' : '');
     }
 
     function renderSessionHistory(exercise, day) {
@@ -5919,7 +5971,7 @@
         html += '<li><time datetime="' + session.date + '">' + displaySessionDate(session.date) + '</time> · ' + escapeHtml(progressSummary(entry.sets)) +
           (topOfRange(exercise, entry.sets, entry.programmedSets) ? '<span class="history-top">✓ Top of range on all ' + entry.programmedSets + ' programmed sets · progress if form was good</span>' : '') + '</li>';
       });
-      return html + '</ul>' + (all.length > 10 ? '<p class="history-note">Older sessions are kept in Export logs.</p>' : '') + '</section>';
+      return html + '</ul>' + (all.length > 10 ? '<p class="history-note">Older sessions stay in a backup when you export your logs from Settings.</p>' : '') + '</section>';
     }
 
     function sessionWorkingLoad(entry) {
@@ -7159,7 +7211,7 @@
       const suffix = document.getElementById("bodyWeightUnit");
       if (suffix) suffix.textContent = weightUnitLabel();
       const note = document.getElementById("bodyWeightNote");
-      if (note) note.textContent = "Used for bodyweight lifts in the summary.";
+      if (note) note.textContent = "Used for pull-ups, chin-ups, dips and other bodyweight lifts in the summary.";
     }
 
     function setWeightUnit(unit) {
@@ -7295,7 +7347,7 @@
         body.innerHTML = '<div class="ob-options two" role="group" aria-label="Equipment">' + ONBOARDING_EQUIPMENT.map(item => {
           const on = obDraft.equipment.includes(item.id);
           return '<button type="button" class="ob-option" data-ob-equipment="' + item.id + '" aria-pressed="' + on + '">' + escapeHtml(item.name) + (item.note ? '<small>' + escapeHtml(item.note) + '</small>' : '') + '</button>';
-        }).join("") + '</div><p class="ob-note">Pick nothing to keep all equipment on. You can change this later in Settings.</p>';
+        }).join("") + '</div><p class="ob-note">Leave every option unselected if you have all of this equipment, or want to see every exercise. You can change this later in Settings.</p>';
       } else if (step === 3) {
         if (!Object.hasOwn(PROGRAMS, obDraft.program)) obDraft.program = "ppl";
         title.textContent = "Choose your split";
@@ -7575,7 +7627,16 @@
         enterDay(day);
         return;
       }
+      const week = weeklyProgress();
+      let next = calendarNextUp(week.slots, week.today);
+      if (!next) {
+        next = calendarNextUp(scheduleSlots(addCalendarDays(week.monday, 7), week.today), week.today);
+      }
+      const msg = next
+        ? "Today is a rest day. Next up is " + next.name + (next.label ? " on " + next.label : "") + "."
+        : "Today is a rest day.";
       goHome();
+      showAppToast(msg);
     }
 
     let historyReturnView = "extra";
@@ -8734,13 +8795,13 @@
       const note = document.getElementById("exercisesBrowseNote");
       if (note) {
         if (tab === "library") {
-          note.textContent = "Every exercise in the app, grouped by muscle. This is a browse view — it doesn’t change your program.";
+          note.textContent = "Every exercise in the app, grouped by muscle. Tap a group to open it. This is a browse view — it doesn’t change your program.";
         } else if (customEditing) {
-          note.textContent = "Editing your custom program. Name and colour each day, add or remove days, and change the lifts, sets and reps. Your logged history stays.";
+          note.textContent = "Editing your custom program. Name and colour each day, add or remove days, and change the lifts, sets and reps. Press and hold a day, then drag it to change the order, or use Move up and Move down. Your logged history stays.";
         } else if (exercisesBrowseEditing) {
           note.textContent = "Editing changes your actual program. Tap an exercise to open its card. Use the buttons to swap, add, remove, or change sets and reps.";
         } else {
-          note.textContent = "Every split and workout, with sets and reps. Tap an exercise to open its card and log or edit sets.";
+          note.textContent = "Every split and workout, with sets and reps. Tap a split or day to open it, then tap an exercise to log or edit sets.";
         }
       }
       document.querySelectorAll("#exercisesBrowseTabs [data-browse-tab]").forEach(function (btn) {
@@ -9515,7 +9576,7 @@
       if (summaryTab === "exercises") body.innerHTML = renderExercisesTab(period);
       else if (summaryTab === "records") body.innerHTML = renderRecordsTab(period);
       else body.innerHTML = renderMusclesTab(period);
-      if (legend) legend.innerHTML = summaryLegendHtml();
+      if (legend) legend.innerHTML = summaryTab === "records" ? "" : summaryLegendHtml();
     }
 
     function goExerciseSummary() {
