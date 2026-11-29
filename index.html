@@ -5521,16 +5521,16 @@
           ? '<button type="button" class="week-open" data-open-day="' + slot.dayKey + '" data-home-day="' + slot.stamp + '"' + openLabel + '><span class="week-dow">' + slot.short + '</span>' + nameBlock + '<span class="week-stat">' + status + '</span></button>'
           : '<button type="button" class="week-open" data-home-day="' + slot.stamp + '" aria-label="' + slot.name + ' on ' + slot.label + ', tap to see and edit"><span class="week-dow">' + slot.short + '</span>' + nameBlock + '<span class="week-stat">' + status + '</span></button>';
         const colorStyle = slot.dayKey && DAY_META[slot.dayKey] ? ' style="background:' + DAY_META[slot.dayKey].color + ';color:#101820"' : "";
-        const movable = !trained && slot.stamp >= week.today;
+        const movable = slot.stamp < week.today || (!trained && slot.stamp >= week.today);
         if (showSplit) {
           const pastColor = slot.dayKey && DAY_META[slot.dayKey] ? ' style="background:' + DAY_META[slot.dayKey].color + ';color:#101820"' : "";
           const nextColor = preview.dayKey && DAY_META[preview.dayKey] ? ' style="background:' + DAY_META[preview.dayKey].color + ';color:#101820"' : "";
-          const pastOpen = '<button type="button" class="week-open week-half week-half-past' + (slot.dayKey ? " workout" : " rest") + '" data-home-day="' + slot.stamp + '" data-stamp="' + slot.stamp + '" data-slot-index="' + slotIndex + '" data-plan="this" data-drop="1" data-half="past"' + (slot.dayKey ? ' data-open-day="' + slot.dayKey + '"' : "") + ' aria-label="' + escapeHtml(slot.name) + ' on ' + slot.label + '"' + pastColor + '><span class="week-dow">' + slot.short + '</span>' + nameBlock + '<span class="week-stat">' + status + '</span></button>';
+          const pastOpen = '<button type="button" class="week-open week-half week-half-past' + (slot.dayKey ? " workout" : " rest") + '" data-movable="1" data-home-day="' + slot.stamp + '" data-stamp="' + slot.stamp + '" data-slot-index="' + slotIndex + '" data-plan="this" data-drop="1" data-half="past"' + (slot.dayKey ? ' data-open-day="' + slot.dayKey + '"' : "") + ' aria-label="' + escapeHtml(slot.name) + ' on ' + slot.label + '"' + pastColor + '><span class="week-dow">' + slot.short + '</span>' + nameBlock + '<span class="week-stat">' + status + '</span></button>';
           const nextLabel = (preview.dayKey ? preview.name : "Rest") + " next week, " + preview.label;
           const nextOpen = '<button type="button" class="week-open week-half week-half-next' + (preview.dayKey ? " workout" : " rest") + '" data-movable="1" data-drop="1" data-home-day="' + preview.stamp + '" data-stamp="' + preview.stamp + '" data-slot-index="' + slotIndex + '" data-plan="next" data-half="next"' + (preview.dayKey ? ' data-open-day="' + preview.dayKey + '"' : "") + ' aria-label="' + escapeHtml(nextLabel) + '"' + nextColor + '><span class="week-name"><strong>' + escapeHtml(preview.dayKey ? preview.name : "Rest") + '</strong><span class="next-wk-label">Next wk</span></span></button>';
           return '<div data-slot-index="' + slotIndex + '" data-stamp="' + slot.stamp + '" data-next-stamp="' + preview.stamp + '" data-drop="1" class="week-status week-split' + (trained ? " trained" : "") + (slot.dayKey ? " workout" : " rest") + '" title="' + slot.label + '">' + pastOpen + nextOpen + '</div>';
         }
-        return '<div data-slot-index="' + slotIndex + '" data-stamp="' + slot.stamp + '"' + (movable || slot.stamp < week.today ? ' data-drop="1"' : '') + (movable ? ' data-movable="1"' : '') + ' class="week-status' + (trained ? " trained" : "") + (today ? " today" : "") + (isNext ? " next-up" : "") + (slot.dayKey ? " workout" : " rest") + '" title="' + (slot.dayKey ? slot.label + ' · tap to open ' + slot.name : slot.label) + '"' + colorStyle + '>' + open + '</div>';
+        return '<div data-slot-index="' + slotIndex + '" data-stamp="' + slot.stamp + '"' + (movable || slot.stamp < week.today ? ' data-drop="1"' : '') + (movable ? ' data-movable="1"' : '') + (slot.stamp < week.today ? ' data-plan="this"' : '') + ' class="week-status' + (trained ? " trained" : "") + (today ? " today" : "") + (isNext ? " next-up" : "") + (slot.dayKey ? " workout" : " rest") + '" title="' + (slot.dayKey ? slot.label + ' · tap to open ' + slot.name : slot.label) + '"' + colorStyle + '>' + open + '</div>';
       }).join("");
       const nextName = nextSlot ? nextSlot.name : DAY_META[week.next].name;
       const nextDayKey = nextSlot ? nextSlot.dayKey : week.next;
@@ -13694,8 +13694,9 @@
       const toIndex = ti >= 0 ? ti : nti;
       const fromPreview = (opts && opts.fromPlan === "next") || (nfi >= 0 && fi < 0);
       const toPreview = (opts && opts.toPlan === "next") || (nti >= 0 && ti < 0);
+      const fromPast = (opts && opts.fromPlan === "this") || (fi >= 0 && week.slots[fi].stamp < week.today);
       const toPast = ti >= 0 && week.slots[ti].stamp < week.today;
-      if (fromPreview || toPreview || toPast) {
+      if (fromPreview || toPreview || toPast || fromPast) {
         if (fromIndex < 0 || toIndex < 0) return false;
         return moveNextWeekPlan(fromIndex, toIndex);
       }
@@ -14035,7 +14036,7 @@
       }
       function down(e) {
         if (isRepeatDown(e)) return;
-        const card = e.target.closest && e.target.closest('.week-half-next[data-movable], .week-status[data-movable], .month-cell[data-movable]');
+        const card = e.target.closest && e.target.closest('.week-half[data-movable], .week-status[data-movable], .month-cell[data-movable]');
         suppressClick = false;
         if (!card || drag) return;
         const p = point(e);
@@ -14068,7 +14069,7 @@
       view.addEventListener("mousedown", down);
       document.addEventListener("mousemove", moved);
       document.addEventListener("mouseup", up);
-      view.addEventListener("contextmenu", e => { if (e.target.closest && e.target.closest('.week-half-next[data-movable], .week-status[data-movable], .month-cell[data-movable]')) e.preventDefault(); });
+      view.addEventListener("contextmenu", e => { if (e.target.closest && e.target.closest('.week-half[data-movable], .week-status[data-movable], .month-cell[data-movable]')) e.preventDefault(); });
       view.addEventListener("click", e => {
         if (suppressClick) { e.preventDefault(); e.stopImmediatePropagation(); return; }
         const reset = e.target.closest && e.target.closest('[data-action="reset-week-layout"]');
