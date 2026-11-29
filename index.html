@@ -2345,7 +2345,7 @@
       ],
       pull: [
         { id: "pullupsWide", name: "Wide-Grip Pull-Ups", compound: true, setsFull: 3, setsShort: 3, minReps: 8, maxReps: 12 },
-        { id: "pullupsShort", name: "Narrow-Grip Pull-Ups", compound: true, setsFull: 3, setsShort: 3, minReps: 8, maxReps: 12 },
+        { id: "pullupsShort", name: "Close-Grip Pull-Ups", compound: true, setsFull: 3, setsShort: 3, minReps: 8, maxReps: 12 },
         { id: "pullupsSupinated", name: "Chin-Ups", compound: true, setsFull: 3, setsShort: 3, minReps: 8, maxReps: 12 },
         { id: "rows", name: "Barbell Bent-Over Rows", compound: true, setsFull: 4, setsShort: 3, minReps: 8, maxReps: 12 },
         { id: "shrugs", name: "Barbell Shrugs", setsFull: 3, setsShort: 2, minReps: 10, maxReps: 15 },
@@ -2433,7 +2433,7 @@
         { id: "latPulldown", name: "Lat Pulldown" }
       ],
       pullupsShort: [
-        { id: "pullupsShort", name: "Narrow-Grip Pull-Ups" },
+        { id: "pullupsShort", name: "Close-Grip Pull-Ups" },
         { id: "neutralPullups", name: "Neutral-Grip Pull-Ups" },
         { id: "closeLatPulldown", name: "Close-Grip Lat Pulldown" },
         { id: "neutralLatPulldown", name: "Neutral-Grip Lat Pulldown" }
@@ -2582,6 +2582,14 @@
       Object.keys(CUSTOM_PROGRAM.meta).forEach(registerCustomDay);
     }
 
+    // v279: Narrow-Grip Pull-Ups was renamed to Close-Grip Pull-Ups. The lift id stays pullupsShort.
+    function canonicalExerciseName(name) {
+      const raw = String(name == null ? "" : name).trim();
+      const key = raw.toLowerCase().replace(/['’]/g, "").replace(/[\s-]+/g, " ");
+      if (/^narrow grip pull ups?$/.test(key)) return "Close-Grip Pull-Ups";
+      return raw;
+    }
+
     function normalizeCustomExercises(raw) {
       const out = {};
       if (!raw || typeof raw !== "object") return out;
@@ -2592,7 +2600,7 @@
         let minReps = Math.max(1, Math.min(50, Math.round(Number(ex.minReps)) || 8));
         let maxReps = Math.max(1, Math.min(50, Math.round(Number(ex.maxReps)) || minReps));
         if (maxReps < minReps) { const t = minReps; minReps = maxReps; maxReps = t; }
-        out[id] = { id, name: ex.name.trim().slice(0, 60), setsFull, setsShort: Math.max(1, Math.round(Number(ex.setsShort)) || Math.max(1, setsFull - 1)), minReps, maxReps, compound: ex.compound === true, bodyweight: ex.bodyweight === true, equipment: ["machine", "dumbbells", "barbell"].includes(ex.equipment) ? ex.equipment : "", custom: true };
+        out[id] = { id, name: canonicalExerciseName(ex.name.trim()).slice(0, 60), setsFull, setsShort: Math.max(1, Math.round(Number(ex.setsShort)) || Math.max(1, setsFull - 1)), minReps, maxReps, compound: ex.compound === true, bodyweight: ex.bodyweight === true, equipment: ["machine", "dumbbells", "barbell"].includes(ex.equipment) ? ex.equipment : "", custom: true };
       });
       return out;
     }
@@ -2611,7 +2619,7 @@
         let maxReps = Math.max(1, Math.min(50, Math.round(Number(ex.maxReps)) || 12));
         if (maxReps < minReps) { const t = minReps; minReps = maxReps; maxReps = t; }
         const equipment = ["machine", "dumbbells", "barbell"].includes(ex.equipment) ? ex.equipment : "";
-        out[id] = { id: id, name: ex.name.trim().slice(0, 60), setsFull: setsFull, setsShort: setsShort, minReps: minReps, maxReps: maxReps, compound: ex.compound === true, bodyweight: ex.bodyweight === true, equipment: equipment, added: true };
+        out[id] = { id: id, name: canonicalExerciseName(ex.name.trim()).slice(0, 60), setsFull: setsFull, setsShort: setsShort, minReps: minReps, maxReps: maxReps, compound: ex.compound === true, bodyweight: ex.bodyweight === true, equipment: equipment, added: true };
       });
       return out;
     }
@@ -4355,7 +4363,7 @@
           if (sets.some(setHasReps) || sets.some(row => row.weight !== "")) {
             session.exercises[ex.id] = { sets: sets, programmedSets: Number.isInteger(saved.programmedSets) && saved.programmedSets >= 1 && saved.programmedSets <= MAX_LOG_SETS ? saved.programmedSets : ex.setsFull };
             if (typeof saved.variant === "string" && saved.variant && saved.variant.length <= 80) session.exercises[ex.id].variant = saved.variant;
-            if (typeof saved.variantName === "string" && saved.variantName && saved.variantName.length <= 120) session.exercises[ex.id].variantName = saved.variantName;
+            if (typeof saved.variantName === "string" && saved.variantName && saved.variantName.length <= 120) session.exercises[ex.id].variantName = canonicalExerciseName(saved.variantName);
           }
         });
       });
@@ -4387,7 +4395,8 @@
     }
 
     function entryName(entry, day, slotId) {
-      return entry && typeof entry.variantName === "string" && entry.variantName ? entry.variantName : variantNameFor(day, slotId, entryVariant(entry, slotId));
+      const named = entry && typeof entry.variantName === "string" && entry.variantName ? entry.variantName : variantNameFor(day, slotId, entryVariant(entry, slotId));
+      return canonicalExerciseName(named);
     }
 
     function normalizeLogVariants(raw) {
@@ -9065,7 +9074,7 @@
     }
 
     function achievementEntryName(exId, entry, session) {
-      if (entry && entry.variantName) return entry.variantName;
+      if (entry && entry.variantName) return canonicalExerciseName(entry.variantName);
       const variant = entryVariant(entry, exId);
       if (variant && variant !== exId) {
         const alt = (typeof alternativesFor === "function" ? alternativesFor(exId) : []).find(function (item) { return item.id === variant; });
