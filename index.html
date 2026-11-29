@@ -868,6 +868,17 @@
 
     .month-cell.drop-target { outline: 3px dashed var(--acc); outline-offset: 1px; }
     .week-status.drop-target { outline: 3px dashed var(--acc); outline-offset: 2px; }
+    .week-status.week-split { padding: 0; overflow: hidden; align-items: stretch; background: var(--card-2); }
+    .week-status.week-split .week-half { flex: 1 1 0; min-width: 0; min-height: 48px; padding: 0 8px; border-radius: 0; }
+    .week-status.week-split .week-half-past { padding-left: 12px; }
+    .week-status.week-split .week-half-next { padding-right: 10px; box-shadow: inset 1px 0 0 rgba(16,24,32,0.22); font-size: 14px; }
+    .week-status.week-split .week-half-next .week-open, .week-status.week-split .week-half-next { grid-template-columns: minmax(0, 1fr) auto; }
+    .week-status.week-split .week-half-next::after { display: none; }
+    .week-half.drop-target { outline: 3px dashed var(--acc); outline-offset: -3px; z-index: 1; }
+    .next-wk-label { display: block; font-size: 10px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.82; line-height: 1.15; margin-top: 1px; }
+    .week-status.week-split .week-half-next strong { font-size: 14px; }
+    .week-status.week-split .week-dow { font-size: 12px; }
+    .hd-next-note { margin: 8px 0 0; font-size: 13px; color: var(--mute); }
     .week-drag-ghost { position: fixed; z-index: 60; pointer-events: none; margin: 0; transform: scale(1.04) rotate(-1deg); box-shadow: 0 12px 28px rgba(0,0,0,0.45); transition: transform 0.12s; }
     .week-reset { display: block; margin: 8px 0 0; padding: 6px 10px; min-height: 0; background: transparent; color: var(--mute); border: 1px solid var(--line); border-radius: 999px; font-size: 13px; }
     body.week-dragging { overflow: hidden; touch-action: none; }
@@ -4807,8 +4818,17 @@
       return out;
     }
 
+    function clockNow() {
+      try {
+        if (typeof window !== "undefined" && window.__pplToday && validLocalDate(window.__pplToday)) {
+          return new Date(window.__pplToday + "T12:00:00");
+        }
+      } catch (err) {}
+      return new Date();
+    }
+
     function thisMondayStamp() {
-      const now = new Date();
+      const now = clockNow();
       const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
       monday.setDate(monday.getDate() - (monday.getDay() + 6) % 7);
       return fileStamp(monday);
@@ -4821,6 +4841,64 @@
       const from = thisMondayStamp();
       if (!list.some(h => h.from === from)) list.push({ from, before: weekPlan() });
       if (list.length > 40) list.splice(0, list.length - 40);
+    }
+
+    function nextMondayDate(monday) {
+      return addCalendarDays(monday, 7);
+    }
+
+    function freezeWeekPlanUntil(mondayStamp) {
+      if (!state.weekPlanHistory || typeof state.weekPlanHistory !== "object") state.weekPlanHistory = {};
+      const list = state.weekPlanHistory[state.program] || (state.weekPlanHistory[state.program] = []);
+      const week = weeklyProgress();
+      const thisMon = fileStamp(week.monday);
+      if (!mondayStamp || mondayStamp <= thisMon) {
+        recordWeekPlanChange();
+        return;
+      }
+      if (!list.some(function (h) { return h.from === mondayStamp; })) {
+        list.push({ from: mondayStamp, before: planForWeek(week.monday) });
+      }
+      if (list.length > 40) list.splice(0, list.length - 40);
+    }
+
+    function moveNextWeekPlan(fromIndex, toIndex) {
+      if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0) return false;
+      const week = weeklyProgress();
+      const nextMon = nextMondayDate(week.monday);
+      const nextStamp = fileStamp(nextMon);
+      const plan = planForWeek(nextMon).slice();
+      if (plan[fromIndex] === plan[toIndex]) return false;
+      freezeWeekPlanUntil(nextStamp);
+      const tmp = plan[fromIndex];
+      plan[fromIndex] = plan[toIndex];
+      plan[toIndex] = tmp;
+      if (!state.weekPlans) state.weekPlans = {};
+      state.weekPlans[state.program] = plan;
+      saveState();
+      render();
+      return true;
+    }
+
+    function undoNextWeekDay(index) {
+      const week = weeklyProgress();
+      const nextMon = nextMondayDate(week.monday);
+      const nextStamp = fileStamp(nextMon);
+      const current = planForWeek(week.monday).slice();
+      const plan = planForWeek(nextMon).slice();
+      if (index < 0 || index > 6 || plan[index] === current[index]) return false;
+      freezeWeekPlanUntil(nextStamp);
+      plan[index] = current[index];
+      if (!state.weekPlans) state.weekPlans = {};
+      state.weekPlans[state.program] = plan;
+      saveState();
+      render();
+      return true;
+    }
+
+    function weekdayIndexOfStamp(stamp) {
+      const d = new Date(stamp + "T12:00:00");
+      return (d.getDay() + 6) % 7;
     }
 
     function planForWeek(monday) {
@@ -4970,7 +5048,7 @@
       return slots;
     }
 
-    function weeklyProgress(now = new Date()) {
+    function weeklyProgress(now = clockNow()) {
       const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
       monday.setDate(monday.getDate() - (monday.getDay() + 6) % 7);
       const sunday = new Date(monday); sunday.setDate(sunday.getDate() + 6);
@@ -5243,7 +5321,7 @@
       return slots.find(slot => slot.stamp >= today && slot.dayKey && !slot.trained && !slot.missed) || null;
     }
 
-    function monthProgress(now = new Date()) {
+    function monthProgress(now = clockNow()) {
       const today = fileStamp(now);
       const first = new Date(now.getFullYear(), now.getMonth(), 1);
       const last = new Date(now.getFullYear(), now.getMonth() + 1, 0);
@@ -5318,6 +5396,14 @@
       } else {
         html += '<p class="hd-line"><strong>' + escapeHtml(slot && slot.workBlocked ? "Work day" : "Rest day") + "</strong><span>No workout planned</span></p>";
         html += '<p class="hd-note">To train on this day, press and hold a workout on the home calendar and drag it here, or drag this rest day onto a workout day.</p>';
+      }
+      if (slot && slot.nextPreview) {
+        const np = slot.nextPreview;
+        html += '<p class="hd-next-note">Next week: ' + escapeHtml(np.dayKey ? np.name : "Rest") + '.</p>';
+        html += '<button type="button" class="data-btn" data-hd-undo-next="' + np.index + '">Undo next week change</button>';
+      } else if (slot && slot.previewOf) {
+        html += '<p class="hd-next-note">Preview of next week. This week stays as it was.</p>';
+        html += '<button type="button" class="data-btn" data-hd-undo-next="' + slot.previewIndex + '">Undo next week change</button>';
       }
       html += "</section>";
       html += '<section class="hd-sec"><h3>Work and sleep</h3><div class="sleep-detail hd-sleep">' + sleepDetailHtml(stamp) + "</div>";
@@ -5401,6 +5487,10 @@
       const nextSlot = calendarNextUp(week.slots, week.today);
       homeSlotByStamp = {};
       const workMap = homeWorkMap();
+      const nextMon = nextMondayDate(week.monday);
+      const thisPlan = planForWeek(week.monday);
+      const nextPlan = planForWeek(nextMon);
+      const nextBase = baseWeekSlots(nextMon);
       const cards = week.slots.map((slot, slotIndex) => {
         const wsh = workMap[slot.stamp];
         const workTxt = !wsh ? "" : (wsh.type === "work"
@@ -5412,20 +5502,40 @@
         const nextWord = isNext && resumeTarget(slot.dayKey) ? "Resume" : "Next up";
         const partly = !trained && slot.stamp <= week.today && partlyTrainedOnDate(slot.stamp);
         const status = trained ? "✓ Done" : (partly ? (today ? "In progress" : "Not finished") : (slot.missed ? "Missed" : (slot.dayKey ? (slot.movedFrom ? "Moved · work" : "Not yet") : (slot.workBlocked ? "Work" : "Rest day"))));
-        homeSlotByStamp[slot.stamp] = Object.assign({}, slot, { status: status.replace("✓ ", "") });
+        const previewKey = nextPlan[slotIndex] || null;
+        const preview = nextBase[slotIndex] ? Object.assign({}, nextBase[slotIndex], {
+          dayKey: previewKey,
+          name: previewKey && DAY_META[previewKey] ? DAY_META[previewKey].name : "Rest"
+        }) : null;
+        const showSplit = slot.stamp < week.today && (thisPlan[slotIndex] || null) !== (nextPlan[slotIndex] || null) && (slot.dayKey || "") !== (previewKey || "");
+        homeSlotByStamp[slot.stamp] = Object.assign({}, slot, { status: status.replace("✓ ", ""), nextPreview: showSplit ? { stamp: preview.stamp, dayKey: preview.dayKey || "", name: preview.name, index: slotIndex } : null });
+        if (preview && showSplit) {
+          homeSlotByStamp[preview.stamp] = Object.assign({}, preview, { status: "Next week", previewOf: slot.stamp, previewIndex: slotIndex });
+        }
         const badge = isNext ? '<span class="next-up-badge">' + nextWord + '</span>' : "";
         const openLabel = slot.dayKey ? ' aria-label="Open ' + slot.name + ' for ' + slot.label + (isNext ? ', ' + nextWord.toLowerCase() : '') + '"' : "";
+        const nameBlock = slot.dayKey
+          ? (trained && slot.swappedFrom ? '<span class="week-name"><strong>' + slot.name + badge + '</strong><span class="swap-from">swapped from ' + slot.swappedFrom + '</span>' + workTxt + '</span>' : (workTxt ? '<span class="week-name"><strong>' + slot.name + badge + '</strong>' + workTxt + '</span>' : '<strong>' + slot.name + badge + '</strong>'))
+          : (workTxt ? '<span class="week-name"><strong>' + slot.name + '</strong>' + workTxt + '</span>' : '<strong>' + slot.name + '</strong>');
         const open = slot.dayKey
-          ? '<button type="button" class="week-open" data-open-day="' + slot.dayKey + '" data-home-day="' + slot.stamp + '"' + openLabel + '><span class="week-dow">' + slot.short + '</span>' + (trained && slot.swappedFrom ? '<span class="week-name"><strong>' + slot.name + badge + '</strong><span class="swap-from">swapped from ' + slot.swappedFrom + '</span>' + workTxt + '</span>' : (workTxt ? '<span class="week-name"><strong>' + slot.name + badge + '</strong>' + workTxt + '</span>' : '<strong>' + slot.name + badge + '</strong>')) + '<span>' + status + '</span></button>'
-          : '<button type="button" class="week-open" data-home-day="' + slot.stamp + '" aria-label="' + slot.name + ' on ' + slot.label + ', tap to see and edit"><span class="week-dow">' + slot.short + '</span>' + (workTxt ? '<span class="week-name"><strong>' + slot.name + '</strong>' + workTxt + '</span>' : '<strong>' + slot.name + '</strong>') + '<span>' + status + '</span></button>';
-        const colorStyle = slot.dayKey ? ' style="background:' + DAY_META[slot.dayKey].color + ';color:#101820"' : "";
+          ? '<button type="button" class="week-open" data-open-day="' + slot.dayKey + '" data-home-day="' + slot.stamp + '"' + openLabel + '><span class="week-dow">' + slot.short + '</span>' + nameBlock + '<span class="week-stat">' + status + '</span></button>'
+          : '<button type="button" class="week-open" data-home-day="' + slot.stamp + '" aria-label="' + slot.name + ' on ' + slot.label + ', tap to see and edit"><span class="week-dow">' + slot.short + '</span>' + nameBlock + '<span class="week-stat">' + status + '</span></button>';
+        const colorStyle = slot.dayKey && DAY_META[slot.dayKey] ? ' style="background:' + DAY_META[slot.dayKey].color + ';color:#101820"' : "";
         const movable = !trained && slot.stamp >= week.today;
-        return '<div data-slot-index="' + slotIndex + '" data-stamp="' + slot.stamp + '"' + (movable ? ' data-movable="1"' : '') + ' class="week-status' + (trained ? " trained" : "") + (today ? " today" : "") + (isNext ? " next-up" : "") + (slot.dayKey ? " workout" : " rest") + '" title="' + (slot.dayKey ? slot.label + ' · tap to open ' + slot.name : slot.label) + '"' + colorStyle + '>' + open + '</div>';
+        if (showSplit) {
+          const pastColor = slot.dayKey && DAY_META[slot.dayKey] ? ' style="background:' + DAY_META[slot.dayKey].color + ';color:#101820"' : "";
+          const nextColor = preview.dayKey && DAY_META[preview.dayKey] ? ' style="background:' + DAY_META[preview.dayKey].color + ';color:#101820"' : "";
+          const pastOpen = '<button type="button" class="week-open week-half week-half-past' + (slot.dayKey ? " workout" : " rest") + '" data-home-day="' + slot.stamp + '" data-stamp="' + slot.stamp + '" data-slot-index="' + slotIndex + '" data-plan="this" data-drop="1" data-half="past"' + (slot.dayKey ? ' data-open-day="' + slot.dayKey + '"' : "") + ' aria-label="' + escapeHtml(slot.name) + ' on ' + slot.label + '"' + pastColor + '><span class="week-dow">' + slot.short + '</span>' + nameBlock + '<span class="week-stat">' + status + '</span></button>';
+          const nextLabel = (preview.dayKey ? preview.name : "Rest") + " next week, " + preview.label;
+          const nextOpen = '<button type="button" class="week-open week-half week-half-next' + (preview.dayKey ? " workout" : " rest") + '" data-movable="1" data-drop="1" data-home-day="' + preview.stamp + '" data-stamp="' + preview.stamp + '" data-slot-index="' + slotIndex + '" data-plan="next" data-half="next"' + (preview.dayKey ? ' data-open-day="' + preview.dayKey + '"' : "") + ' aria-label="' + escapeHtml(nextLabel) + '"' + nextColor + '><span class="week-name"><strong>' + escapeHtml(preview.dayKey ? preview.name : "Rest") + '</strong><span class="next-wk-label">Next wk</span></span></button>';
+          return '<div data-slot-index="' + slotIndex + '" data-stamp="' + slot.stamp + '" data-next-stamp="' + preview.stamp + '" data-drop="1" class="week-status week-split' + (trained ? " trained" : "") + (slot.dayKey ? " workout" : " rest") + '" title="' + slot.label + '">' + pastOpen + nextOpen + '</div>';
+        }
+        return '<div data-slot-index="' + slotIndex + '" data-stamp="' + slot.stamp + '"' + (movable || slot.stamp < week.today ? ' data-drop="1"' : '') + (movable ? ' data-movable="1"' : '') + ' class="week-status' + (trained ? " trained" : "") + (today ? " today" : "") + (isNext ? " next-up" : "") + (slot.dayKey ? " workout" : " rest") + '" title="' + (slot.dayKey ? slot.label + ' · tap to open ' + slot.name : slot.label) + '"' + colorStyle + '>' + open + '</div>';
       }).join("");
       const nextName = nextSlot ? nextSlot.name : DAY_META[week.next].name;
       const nextDayKey = nextSlot ? nextSlot.dayKey : week.next;
       document.getElementById("weeklyView").innerHTML = '<h2>This week</h2><p class="week-dates">Mon–Sun · ' + displaySessionDate(fileStamp(week.monday), false) + ' – ' + displaySessionDate(fileStamp(week.sunday)) + '</p>' +
-        '<p class="next-up">' + (resumeTarget(nextDayKey) ? 'Resume' : 'Next up') + ': ' + nextName + '</p><div class="week-strip">' + cards + '</div>' + homeInsightHtml() + '<p class="program-hint" id="programHint">' + escapeHtml(PROGRAMS[state.program].name) + ' · change in Settings</p><p class="week-note">Done means every exercise in the workout has all its sets logged. A workout left unfinished carries over to the next day. Train a different workout than planned and the rest of the week shifts to follow your program’s order from there. Tap a day to see and edit its workout, work and sleep. Press and hold a day, then drag it onto another day to swap them, including rest days.</p>' + (weekLayoutCustomized() ? '<button type="button" class="week-reset" data-action="reset-week-layout">Reset week layout</button>' : '');
+        '<p class="next-up">' + (resumeTarget(nextDayKey) ? 'Resume' : 'Next up') + ': ' + nextName + '</p><div class="week-strip">' + cards + '</div>' + homeInsightHtml() + '<p class="program-hint" id="programHint">' + escapeHtml(PROGRAMS[state.program].name) + ' · change in Settings</p><p class="week-note">Done means every exercise in the workout has all its sets logged. A workout left unfinished carries over to the next day. Train a different workout than planned and the rest of the week shifts to follow your program’s order from there. Tap a day to see and edit its workout, work and sleep. Press and hold a day, then drag it onto another day to swap them, including rest days. Drop a workout onto a past day to set next week — the past day stays, and a Next week half shows the new plan.</p>' + (weekLayoutCustomized() ? '<button type="button" class="week-reset" data-action="reset-week-layout">Reset week layout</button>' : '');
     }
 
     function renderSessionHistory(exercise, day) {
@@ -13573,10 +13683,22 @@
 
     // v217: drag by date, from the week or month view. Same week as today keeps the old layout logic.
     // Other weeks and moves across weeks only pin training/rest on those dates; shifts never move.
-    function moveDayStamps(fromStamp, toStamp) {
+    function moveDayStamps(fromStamp, toStamp, opts) {
       if (!fromStamp || !toStamp || fromStamp === toStamp) return false;
       const week = weeklyProgress();
+      const nextMon = nextMondayDate(week.monday);
+      const nextSlots = scheduleSlots(nextMon, week.today);
       const fi = week.slots.findIndex(s => s.stamp === fromStamp), ti = week.slots.findIndex(s => s.stamp === toStamp);
+      const nfi = nextSlots.findIndex(s => s.stamp === fromStamp), nti = nextSlots.findIndex(s => s.stamp === toStamp);
+      const fromIndex = fi >= 0 ? fi : nfi;
+      const toIndex = ti >= 0 ? ti : nti;
+      const fromPreview = (opts && opts.fromPlan === "next") || (nfi >= 0 && fi < 0);
+      const toPreview = (opts && opts.toPlan === "next") || (nti >= 0 && ti < 0);
+      const toPast = ti >= 0 && week.slots[ti].stamp < week.today;
+      if (fromPreview || toPreview || toPast) {
+        if (fromIndex < 0 || toIndex < 0) return false;
+        return moveNextWeekPlan(fromIndex, toIndex);
+      }
       if (fi >= 0 && ti >= 0) return moveWeekDay(fi, ti);
       const slotOf = stamp => {
         const d = new Date(stamp + "T12:00:00");
@@ -13859,7 +13981,7 @@
       function point(e) { const t = e.touches ? (e.touches[0] || e.changedTouches[0]) : e; return { x: t.clientX, y: t.clientY }; }
       function cardAt(x, y) {
         const el = document.elementFromPoint(x, y);
-        const card = el && el.closest ? el.closest('#weeklyView .week-status[data-movable], #weeklyView .month-cell[data-movable]') : null;
+        const card = el && el.closest ? el.closest('#weeklyView .week-half[data-drop], #weeklyView .week-status[data-movable], #weeklyView .week-status[data-drop], #weeklyView .month-cell[data-movable], #weeklyView .month-cell[data-drop]') : null;
         return card;
       }
       function clearTarget() { if (drag && drag.target) { drag.target.classList.remove("drop-target"); drag.target = null; } }
@@ -13874,7 +13996,7 @@
         document.body.appendChild(ghost);
         card.classList.add("drag-source");
         document.body.classList.add("week-dragging");
-        drag = { card, ghost, dx: p.x - r.left, dy: p.y - r.top, from: card.dataset.stamp, target: null };
+        drag = { card, ghost, dx: p.x - r.left, dy: p.y - r.top, from: card.dataset.stamp, plan: card.dataset.plan || "", target: null };
         if (navigator.vibrate) { try { navigator.vibrate(15); } catch (err) {} }
       }
       function move(p) {
@@ -13888,7 +14010,10 @@
       }
       function finish(commit) {
         if (!drag) return;
-        const to = drag.target ? drag.target.dataset.stamp : null;
+        const toEl = drag.target;
+        const to = toEl ? (toEl.dataset.stamp || (toEl.closest && toEl.closest("[data-stamp]") && toEl.closest("[data-stamp]").dataset.stamp)) : null;
+        const toPlan = toEl ? (toEl.dataset.plan || "") : "";
+        const fromPlan = drag.plan || "";
         drag.ghost.remove();
         drag.card.classList.remove("drag-source");
         clearTarget();
@@ -13897,7 +14022,7 @@
         drag = null;
         suppressClick = true;
         setTimeout(() => { suppressClick = false; }, 700);
-        if (commit && to !== null) moveDayStamps(from, to);
+        if (commit && to !== null) moveDayStamps(from, to, { fromPlan: fromPlan, toPlan: toPlan });
       }
       function cancelPending() { if (pending) { clearTimeout(pending.timer); pending = null; } }
       function isRepeatDown(e) {
@@ -13910,7 +14035,7 @@
       }
       function down(e) {
         if (isRepeatDown(e)) return;
-        const card = e.target.closest && e.target.closest('.week-status[data-movable], .month-cell[data-movable]');
+        const card = e.target.closest && e.target.closest('.week-half-next[data-movable], .week-status[data-movable], .month-cell[data-movable]');
         suppressClick = false;
         if (!card || drag) return;
         const p = point(e);
@@ -13943,7 +14068,7 @@
       view.addEventListener("mousedown", down);
       document.addEventListener("mousemove", moved);
       document.addEventListener("mouseup", up);
-      view.addEventListener("contextmenu", e => { if (e.target.closest && e.target.closest('.week-status[data-movable], .month-cell[data-movable]')) e.preventDefault(); });
+      view.addEventListener("contextmenu", e => { if (e.target.closest && e.target.closest('.week-half-next[data-movable], .week-status[data-movable], .month-cell[data-movable]')) e.preventDefault(); });
       view.addEventListener("click", e => {
         if (suppressClick) { e.preventDefault(); e.stopImmediatePropagation(); return; }
         const reset = e.target.closest && e.target.closest('[data-action="reset-week-layout"]');
@@ -13960,6 +14085,13 @@
       if (open) enterDay(open.dataset.openDay);
     });
     document.getElementById("homeDayBody").addEventListener("click", event => {
+      const undoNext = event.target.closest("[data-hd-undo-next]");
+      if (undoNext) {
+        const idx = Number(undoNext.getAttribute("data-hd-undo-next"));
+        closeHomeDay();
+        undoNextWeekDay(idx);
+        return;
+      }
       const open = event.target.closest("[data-hd-open]");
       if (open) { closeHomeDay(); enterDay(open.getAttribute("data-hd-open")); return; }
       const edit = event.target.closest("[data-sleep-edit]");
