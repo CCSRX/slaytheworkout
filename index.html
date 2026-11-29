@@ -3008,9 +3008,11 @@
     }
 
     function setCustomDayExercises(id, ids) {
+      capturePlansBeforeProgramChange(id);
       if (!state.dayCustom) state.dayCustom = {};
       state.dayCustom[id] = ids.slice();
       ROUTINE[id] = ids.map(exId => baseExerciseFor(id, exId)).filter(Boolean);
+      (state.sessions || []).forEach(session => { if (session.day === id) syncLiveSessionPlan(session); });
       ensureCustomDayState(id);
     }
 
@@ -3365,6 +3367,7 @@
     }
 
     function exerciseInCurrentMode(dayKey, exerciseId) {
+      if (viewingSessionDate) return dayExercisesForDate(dayKey, viewingSessionDate).some(exercise => exercise.id === exerciseId);
       return dayExercises(dayKey).some(exercise => exercise.id === exerciseId);
     }
 
@@ -4160,15 +4163,18 @@
     function applyExerciseSwap(slotId, altId) {
       const alts = alternativesFor(slotId);
       if (!alts.some(alt => alt.id === altId)) return;
+      capturePlansBeforeProgramChange();
       if (!state.exerciseSwaps) state.exerciseSwaps = {};
       if (altId === slotId) delete state.exerciseSwaps[slotId];
       else state.exerciseSwaps[slotId] = altId;
+      (state.sessions || []).forEach(session => { if (shouldRefreshSessionPlan(session)) syncLiveSessionPlan(session); });
       syncLogVariants();
       saveState();
       closeSwapPicker();
       render();
     }
 
+    var viewingSessionDate = null;
     var browseExerciseId = null;
     var browseLogDay = null;
     var browseQueue = [];
@@ -4787,20 +4793,31 @@
           const seen = new Set();
           session.removedIds = item.removedIds.filter(id => typeof id === "string" && id && !seen.has(id) && seen.add(id));
         }
+        if (Array.isArray(item.planIds)) {
+          const seenPlan = new Set();
+          const planIds = item.planIds.filter(id => typeof id === "string" && id && id.length <= 80 && !seenPlan.has(id) && seenPlan.add(id));
+          if (planIds.length) session.planIds = planIds;
+        }
         const started = normalizeStartedAt(item.startedAt);
         if (started && (!session.startedAt || Date.parse(started) < Date.parse(session.startedAt))) session.startedAt = started;
-        historyExercises(item.day).forEach(ex => {
-          const saved = item.exercises && item.exercises[ex.id];
+        const idsToRead = new Set();
+        historyExercises(item.day).forEach(ex => idsToRead.add(ex.id));
+        Object.keys(item.exercises || {}).forEach(id => idsToRead.add(id));
+        (item.planIds || []).forEach(id => { if (typeof id === "string" && id) idsToRead.add(id); });
+        idsToRead.forEach(id => {
+          const saved = item.exercises && item.exercises[id];
           if (!saved || !Array.isArray(saved.sets)) return;
+          const ex = historyExercises(item.day).find(itemEx => itemEx.id === id);
           const sets = saved.sets.slice(0, MAX_LOG_SETS).map(row => {
             const weight = row && row.weight != null ? String(row.weight) : "";
             const reps = row && row.reps != null ? String(row.reps) : "";
             return { weight: isValidWeight(weight) ? storedWeight(weight) : "", reps: /^(?:[1-9]|[1-9][0-9]|1[0-9][0-9]|200)$/.test(reps) ? reps : "" };
           });
           if (sets.some(setHasReps) || sets.some(row => row.weight !== "")) {
-            session.exercises[ex.id] = { sets: sets, programmedSets: Number.isInteger(saved.programmedSets) && saved.programmedSets >= 1 && saved.programmedSets <= MAX_LOG_SETS ? saved.programmedSets : ex.setsFull };
-            if (typeof saved.variant === "string" && saved.variant && saved.variant.length <= 80) session.exercises[ex.id].variant = saved.variant;
-            if (typeof saved.variantName === "string" && saved.variantName && saved.variantName.length <= 120) session.exercises[ex.id].variantName = canonicalExerciseName(saved.variantName);
+            const programmed = Number.isInteger(saved.programmedSets) && saved.programmedSets >= 1 && saved.programmedSets <= MAX_LOG_SETS ? saved.programmedSets : (ex && ex.setsFull) || Math.max(1, sets.length);
+            session.exercises[id] = { sets: sets, programmedSets: programmed };
+            if (typeof saved.variant === "string" && saved.variant && saved.variant.length <= 80) session.exercises[id].variant = saved.variant;
+            if (typeof saved.variantName === "string" && saved.variantName && saved.variantName.length <= 120) session.exercises[id].variantName = canonicalExerciseName(saved.variantName);
           }
         });
       });
@@ -4979,6 +4996,12 @@
       const removed = new Set([].concat(target.removedIds || [], source.removedIds || []));
       if (removed.size) target.removedIds = Array.from(removed);
       if (source.markedDone === true) target.markedDone = true;
+      const planSeen = new Set();
+      const mergedPlan = [];
+      (target.planIds || []).concat(source.planIds || []).forEach(id => {
+        if (typeof id === "string" && id && !planSeen.has(id)) { planSeen.add(id); mergedPlan.push(id); }
+      });
+      if (mergedPlan.length) target.planIds = mergedPlan;
       const startA = normalizeStartedAt(target.startedAt);
       const startB = normalizeStartedAt(source.startedAt);
       if (startB && (!startA || Date.parse(startB) < Date.parse(startA))) target.startedAt = startB;
@@ -5024,21 +5047,187 @@
         });
       }
       state.sessions.forEach(session => {
-        if (session.markedDone) return;
-        if (dayCompleteOnDate(session.day, session.date)) {
-          session.markedDone = true;
-          changed = true;
-        }
+        if (repairSessionSnapshot(session)) changed = true;
       });
+      return changed;
+    }
+
+    function normalizePlanIds(list) {
+      const seen = new Set();
+      const ids = [];
+      (Array.isArray(list) ? list : []).forEach(id => {
+        if (typeof id === "string" && id && id.length <= 80 && !seen.has(id)) { seen.add(id); ids.push(id); }
+      });
+      return ids;
+    }
+
+    function sessionPlanIds(session) {
+      return session && Array.isArray(session.planIds) ? normalizePlanIds(session.planIds) : [];
+    }
+
+    function inferLegacyPlanIds(session) {
+      const ids = [];
+      const seen = new Set();
+      const add = id => { if (typeof id === "string" && id && !seen.has(id)) { seen.add(id); ids.push(id); } };
+      loggedExerciseIds(session).forEach(add);
+      sessionRemovedIds(session).forEach(add);
+      return ids;
+    }
+
+    function currentPlanIds(dayKey) {
+      return dayExercises(dayKey).map(exercise => exercise.id);
+    }
+
+    function resolveExerciseById(dayKey, id) {
+      return findExercise(dayKey, id) || baseExerciseFor(dayKey, id) || (typeof ensureLibraryExercise === "function" ? ensureLibraryExercise(id) : null) || EXERCISES[id] || CUSTOM_EXERCISES[id] || ADDED_EXERCISES[id] || null;
+    }
+
+    function exercisesFromPlanIds(dayKey, ids, session) {
+      return normalizePlanIds(ids).map(id => {
+        const base = resolveExerciseById(dayKey, id);
+        if (base) return base;
+        const entry = session && session.exercises && session.exercises[id];
+        if (!entry) return { id: id, name: id, setsFull: 3, setsShort: 2, minReps: 8, maxReps: 12 };
+        return { id: id, name: entry.variantName || id, setsFull: entry.programmedSets || 3, setsShort: entry.programmedSets || 3, minReps: 8, maxReps: 12 };
+      });
+    }
+
+    function displayExerciseForSession(exercise, session) {
+      if (!exercise) return exercise;
+      if (!session || !session.markedDone && session.date >= todayStamp()) return displayExercise(exercise);
+      const entry = session.exercises && session.exercises[exercise.id];
+      if (!entry && session.date >= todayStamp() && !session.markedDone) return displayExercise(exercise);
+      const shown = Object.assign({}, exercise);
+      if (entry) {
+        if (entry.variantName) shown.name = entry.variantName;
+        if (entry.variant) shown.variantId = entry.variant;
+        if (entry.programmedSets) {
+          shown.setsFull = entry.programmedSets;
+          shown.setsShort = entry.programmedSets;
+        }
+      }
+      return shown;
+    }
+
+    function primarySessionForDate(dayKey, dateStamp) {
+      const sessions = sessionsForDone(dayKey, dateStamp);
+      return sessions.length ? sessions[sessions.length - 1] : null;
+    }
+
+    function planIdsForDate(dayKey, dateStamp) {
+      const sessions = sessionsForDone(dayKey, dateStamp);
+      for (let i = sessions.length - 1; i >= 0; i -= 1) {
+        const planned = sessionPlanIds(sessions[i]);
+        if (planned.length) return planned;
+      }
+      return null;
+    }
+
+    function exerciseSetCountForSession(exercise, session) {
+      const entry = session && session.exercises && exercise && session.exercises[exercise.id];
+      if (entry && entry.programmedSets) return entry.programmedSets;
+      if (session && (session.markedDone || (session.date && session.date < todayStamp()))) return visibleSets(exercise);
+      return visibleSets(displayExercise(exercise));
+    }
+
+    function sessionEntriesComplete(session, ids) {
+      if (!session || !ids || !ids.length) return false;
+      const removed = sessionRemovedIds(session);
+      const need = ids.filter(id => !removed.has(id));
+      if (!need.length) return false;
+      return need.every(id => {
+        const entry = session.exercises && session.exercises[id];
+        const rows = entry && entry.sets;
+        const ex = resolveExerciseById(session.day, id) || { id: id, setsFull: (entry && entry.programmedSets) || 3, setsShort: (entry && entry.programmedSets) || 3 };
+        const count = (entry && entry.programmedSets) || visibleSets(ex);
+        return Array.from({ length: count }, (_, i) => rows && rows[i]).every(setHasReps);
+      });
+    }
+
+    function sessionLooksCompleteAfterProgramChange(session) {
+      if (!session || !sessionHasSets(session) || sessionPlanIds(session).length) return false;
+      const today = todayStamp();
+      if (!session.date || session.date >= today) return false;
+      const removed = sessionRemovedIds(session);
+      const current = currentPlanIds(session.day).filter(id => !removed.has(id));
+      const logged = loggedExerciseIds(session);
+      if (!logged.length || !current.length || !sessionEntriesComplete(session, logged)) return false;
+      const currentSet = new Set(current);
+      const extras = logged.filter(id => !currentSet.has(id));
+      const missing = current.filter(id => logged.indexOf(id) < 0);
+      if (logged.length !== current.length || extras.length !== missing.length || extras.length < 1) return false;
+      return missing.every(id => !(session.exercises && session.exercises[id] && session.exercises[id].sets && session.exercises[id].sets.some(setHasReps)));
+    }
+
+    function shouldRefreshSessionPlan(session) {
+      if (!session || session.markedDone) return false;
+      const today = todayStamp();
+      if (session.date === today) return true;
+      return session.date === prevStamp(today) && !sessionExercisesComplete(session);
+    }
+
+    function capturePlansBeforeProgramChange(dayKey) {
+      const days = dayKey ? [dayKey] : dayOrder();
+      (state.sessions || []).forEach(session => {
+        if (!selectedSession(session) || days.indexOf(session.day) < 0) return;
+        if (sessionPlanIds(session).length) return;
+        if (shouldRefreshSessionPlan(session)) return;
+        const inferred = inferLegacyPlanIds(session);
+        const current = currentPlanIds(session.day);
+        const ids = (session.markedDone && inferred.length) ? inferred : (current.length ? current : inferred);
+        if (ids.length) session.planIds = ids;
+      });
+    }
+
+    function syncLiveSessionPlan(session) {
+      if (!shouldRefreshSessionPlan(session)) return false;
+      const next = currentPlanIds(session.day);
+      session.planIds = next;
+      return true;
+    }
+
+    function repairSessionSnapshot(session) {
+      if (!session) return false;
+      let changed = false;
+      if (!sessionPlanIds(session).length) {
+        if (session.markedDone) {
+          const inferred = inferLegacyPlanIds(session);
+          const ids = inferred.length ? inferred : currentPlanIds(session.day);
+          if (ids.length) { session.planIds = ids; changed = true; }
+        } else if (dayCompleteOnDate(session.day, session.date)) {
+          const inferred = inferLegacyPlanIds(session);
+          const ids = inferred.length ? inferred : currentPlanIds(session.day);
+          if (ids.length) { session.planIds = ids; changed = true; }
+        } else if (sessionLooksCompleteAfterProgramChange(session)) {
+          const inferred = inferLegacyPlanIds(session);
+          if (inferred.length) { session.planIds = inferred; changed = true; }
+        }
+      }
+      if (!session.markedDone && sessionHasSets(session) && (dayCompleteOnDate(session.day, session.date) || (sessionPlanIds(session).length && sessionExercisesComplete(session)) || sessionLooksCompleteAfterProgramChange(session))) {
+        session.markedDone = true;
+        if (!sessionPlanIds(session).length) {
+          const inferred = inferLegacyPlanIds(session);
+          const ids = inferred.length ? inferred : currentPlanIds(session.day);
+          if (ids.length) session.planIds = ids;
+        }
+        changed = true;
+      }
       return changed;
     }
 
     function sessionExercisesComplete(session) {
       if (!session || !sessionHasSets(session)) return false;
       const removed = sessionRemovedIds(session);
-      const required = dayExercises(session.day).filter(exercise => !removed.has(exercise.id));
+      const planned = sessionPlanIds(session);
+      const required = planned.length
+        ? exercisesFromPlanIds(session.day, planned, session).filter(exercise => !removed.has(exercise.id))
+        : dayExercises(session.day).filter(exercise => !removed.has(exercise.id));
       if (!required.length) return false;
-      return required.every(exercise => exerciseSetsComplete(displayExercise(exercise), session.exercises[exercise.id] && session.exercises[exercise.id].sets));
+      return required.every(exercise => {
+        const rows = session.exercises[exercise.id] && session.exercises[exercise.id].sets;
+        const count = exerciseSetCountForSession(exercise, session);
+        return Array.from({ length: count }, (_, i) => rows && rows[i]).every(setHasReps);
+      });
     }
 
     function findOpenSession(day, exerciseId) {
@@ -5100,6 +5289,22 @@
       sessionsForDone(dayKey, dateStamp).forEach(session => {
         sessionRemovedIds(session).forEach(id => removed.add(id));
       });
+      const planned = planIdsForDate(dayKey, dateStamp);
+      if (planned && planned.length) {
+        return exercisesFromPlanIds(dayKey, planned, primarySessionForDate(dayKey, dateStamp)).filter(exercise => !removed.has(exercise.id));
+      }
+      return dayExercises(dayKey).filter(exercise => !removed.has(exercise.id));
+    }
+
+    function dayExercisesForDate(dayKey, dateStamp) {
+      const removed = new Set();
+      sessionsForDone(dayKey, dateStamp).forEach(session => {
+        sessionRemovedIds(session).forEach(id => removed.add(id));
+      });
+      const planned = planIdsForDate(dayKey, dateStamp);
+      if (planned && planned.length) {
+        return exercisesFromPlanIds(dayKey, planned, primarySessionForDate(dayKey, dateStamp)).filter(exercise => !removed.has(exercise.id));
+      }
       return dayExercises(dayKey).filter(exercise => !removed.has(exercise.id));
     }
 
@@ -5134,7 +5339,8 @@
       if (!state.logVariants || typeof state.logVariants !== "object") state.logVariants = {};
       if (!state.logVariants[day]) state.logVariants[day] = {};
       state.logVariants[day][exerciseId] = v.id;
-      if (dayCompleteOnDate(day, session.date || today)) session.markedDone = true;
+      if (shouldRefreshSessionPlan(session)) session.planIds = currentPlanIds(day);
+      if (dayCompleteOnDate(day, session.date || today) || sessionExercisesComplete(session)) session.markedDone = true;
       checkAchievements({ notify: true });
     }
 
@@ -5227,8 +5433,10 @@
       const setsByExercise = setsForDate(dayKey, dateStamp);
       let need = 0, have = 0, anyCompound = false, compoundsDone = true;
       // Removed lifts (from this session or the day) do not count toward Done — same list as the completion pop-up.
+      const sessions = sessionsForDone(dayKey, dateStamp);
       requiredExercisesForDate(dayKey, dateStamp).forEach(exercise => {
-        const count = visibleSets(displayExercise(exercise));
+        const sessionForCount = sessions.find(item => item.exercises && item.exercises[exercise.id]) || sessions[sessions.length - 1] || null;
+        const count = exerciseSetCountForSession(exercise, sessionForCount);
         const rows = setsByExercise[exercise.id] || [];
         let got = 0;
         for (let i = 0; i < count; i += 1) if (setHasReps(rows[i])) got += 1;
@@ -6042,7 +6250,7 @@
       return '<section class="week-summary" aria-label="' + escapeHtml(title || "Exercise summary") + '">' + (title ? '<h3>' + title + '</h3><p class="week-dates">' + period + '</p>' : '') + rows + '<p class="summary-note">Sets, reps, and volume are totals from logged working sets this ' + (monthLabel ? 'month' : 'week') + '. Volume is weight × reps. Bodyweight sets count toward sets and reps; bodyweight lifts use your body weight setting for estimated ' + (usesLb() ? "pounds" : "kilos") + ' when it’s set. Each set counts as 1 for its main muscle; helper muscles get ½ or ¼ set. Helper muscles get the same share of the volume. Reps count only for the main muscle, so the same weight can show under more than one muscle.</p></section>';
     }
 
-    function todaysSlot(now = new Date()) {
+    function todaysSlot(now = clockNow()) {
       const week = weeklyProgress(now);
       return week.slots.find(slot => slot.stamp === week.today) || null;
     }
@@ -6162,16 +6370,18 @@
       const slot = homeSlotByStamp[stamp] || null;
       let html = '<section class="hd-sec"><h3>Workout</h3>';
       if (slot && slot.dayKey) {
-        const list = dayExercises(slot.dayKey);
+        const list = dayExercisesForDate(slot.dayKey, stamp);
+        const reviewSession = primarySessionForDate(slot.dayKey, stamp);
         html += '<p class="hd-line"><strong>' + escapeHtml(slot.name) + "</strong><span>" + escapeHtml(slot.status || "") + "</span></p>";
         if (list.length) html += '<ul class="hd-ex">' + list.map(function (ex) {
-          return "<li><span>" + escapeHtml(ex.name) + "</span><small>" + escapeHtml(ex.minReps + "–" + ex.maxReps + " reps") + "</small></li>";
+          const shown = displayExerciseForSession(ex, reviewSession);
+          return "<li><span>" + escapeHtml(shown.name) + "</span><small>" + escapeHtml(shown.minReps + "–" + shown.maxReps + " reps") + "</small></li>";
         }).join("") + "</ul>";
         const typeColor = (DAY_META[slot.dayKey] && DAY_META[slot.dayKey].color) || "";
         const openStyle = typeColor ? ' style="background:' + typeColor + ';color:#101820"' : "";
         const resumeId = resumeTarget(slot.dayKey);
         const openLabel = slot.status === "Done" ? "Review " + slot.name : (resumeId ? "Resume " + slot.name : "Open " + slot.name);
-        html += '<button type="button" class="data-btn hd-primary"' + openStyle + ' data-hd-open="' + slot.dayKey + '">' + escapeHtml(openLabel) + "</button>";
+        html += '<button type="button" class="data-btn hd-primary"' + openStyle + ' data-hd-open="' + slot.dayKey + '" data-hd-stamp="' + stamp + '">' + escapeHtml(openLabel) + "</button>";
       } else {
         html += '<p class="hd-line"><strong>' + escapeHtml(slot && slot.workBlocked ? "Work day" : "Rest day") + "</strong><span>No workout planned</span></p>";
         html += '<p class="hd-note">To train on this day, press and hold a workout on the home calendar and drag it here, or drag this rest day onto a workout day.</p>';
@@ -7119,22 +7329,25 @@
 
     function renderExerciseList(exercises) {
       const day = state.currentDay;
+      const reviewSession = viewingSessionDate ? primarySessionForDate(day, viewingSessionDate) : null;
       let nextId = null;
-      for (let e = 0; e < exercises.length; e += 1) {
-        if (!doneToday(day, exercises[e])) {
-          nextId = exercises[e].id;
-          break;
+      if (!reviewSession) {
+        for (let e = 0; e < exercises.length; e += 1) {
+          if (!doneToday(day, exercises[e])) {
+            nextId = exercises[e].id;
+            break;
+          }
         }
       }
       const parts = [];
       const swapSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3 3v5h5"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M16 16h5v5"/></svg>';
       const checkSvg = '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M6.3 11.1 3.2 8l1.1-1.1 2 2 5.4-5.4L12.8 4.6z"/></svg>';
       for (let e = 0; e < exercises.length; e += 1) {
-        const exercise = displayExercise(exercises[e]);
-        const shown = visibleSets(exercise);
-        const rows = state.logs[day][exercise.id];
-        const todayRows = todaysLogRows(day, exercise.id);
-        const done = doneToday(day, exercises[e]);
+        const exercise = reviewSession ? displayExerciseForSession(exercises[e], reviewSession) : displayExercise(exercises[e]);
+        const shown = reviewSession ? exerciseSetCountForSession(exercises[e], reviewSession) : visibleSets(exercise);
+        const rows = reviewSession ? ((reviewSession.exercises[exercise.id] && reviewSession.exercises[exercise.id].sets) || []) : (state.logs[day] && state.logs[day][exercise.id]);
+        const todayRows = reviewSession ? rows : todaysLogRows(day, exercise.id);
+        const done = reviewSession ? sessionEntriesComplete(reviewSession, [exercises[e].id]) : doneToday(day, exercises[e]);
         const isNext = exercises[e].id === nextId;
         const last = lastPerformanceInfo(day, exercise);
         const hint = nextSessionHintText(exercise, rows);
@@ -7212,13 +7425,24 @@
 
     function maybeOfferDayComplete(dayKey, wasComplete) {
       if (wasComplete || view !== "workout") return;
-      if (dayLogsComplete(dayKey)) showDayComplete(dayKey);
+      if (dayLogsComplete(dayKey)) {
+        const date = openSessionDate(dayKey) || todayStamp();
+        const session = findOpenSession(dayKey, null) || primarySessionForDate(dayKey, date);
+        if (session && sessionHasSets(session)) {
+          session.markedDone = true;
+          if (!sessionPlanIds(session).length) session.planIds = currentPlanIds(dayKey);
+        }
+        showDayComplete(dayKey);
+      }
     }
 
     function showDayComplete(dayKey) {
-      let items = dayExercises(dayKey).map(ex => {
-        const line = completedSetsLine(state.logs[dayKey] && state.logs[dayKey][ex.id]);
-        return line ? '<li><strong>' + escapeHtml(displayExercise(ex).name) + '</strong><span>' + escapeHtml(line) + '</span></li>' : "";
+      const doneDate = openSessionDate(dayKey) || todayStamp();
+      const doneSession = primarySessionForDate(dayKey, doneDate);
+      let items = dayExercisesForDate(dayKey, doneDate).map(ex => {
+        const rows = (doneSession && doneSession.exercises[ex.id] && doneSession.exercises[ex.id].sets) || (state.logs[dayKey] && state.logs[dayKey][ex.id]);
+        const line = completedSetsLine(rows);
+        return line ? '<li><strong>' + escapeHtml(displayExerciseForSession(ex, doneSession).name) + '</strong><span>' + escapeHtml(line) + '</span></li>' : "";
       }).join("");
       if (!items) {
         const today = openSessionDate(dayKey) || todayStamp();
@@ -7305,6 +7529,7 @@
       if (flips && !list.length && customActiveDays().every(day => day === dayKey) && state.program === "custom") return;
       if (flips && state.program === "custom" && customActiveDays().length) recordWeekPlanChange();
       const wasComplete = dayLogsComplete(dayKey);
+      capturePlansBeforeProgramChange(dayKey);
       ROUTINE[dayKey] = list;
       if (flips) customAfterStructure();
       state.dayCustom[dayKey] = list.map(ex => ex.id);
@@ -7313,6 +7538,7 @@
       list.forEach(ex => {
         if (!Array.isArray(state.logs[dayKey][ex.id])) state.logs[dayKey][ex.id] = emptyExerciseLog(ex);
       });
+      (state.sessions || []).forEach(session => { if (session.day === dayKey) syncLiveSessionPlan(session); });
       saveState();
       render();
       maybeOfferDayComplete(dayKey, wasComplete);
@@ -7360,10 +7586,12 @@
 
     function restoreDayExercises(dayKey) {
       const wasComplete = dayLogsComplete(dayKey);
+      capturePlansBeforeProgramChange(dayKey);
       delete state.dayCustom[dayKey];
       ROUTINE[dayKey] = BASE_ROUTINE[dayKey].slice();
       if (activeExerciseId && !ROUTINE[dayKey].some(ex => ex.id === activeExerciseId)) activeExerciseId = null;
       ROUTINE[dayKey].forEach(ex => { if (!Array.isArray(state.logs[dayKey][ex.id])) state.logs[dayKey][ex.id] = emptyExerciseLog(ex); });
+      (state.sessions || []).forEach(session => { if (session.day === dayKey) syncLiveSessionPlan(session); });
       saveState();
       render();
       maybeOfferDayComplete(dayKey, wasComplete);
@@ -7506,7 +7734,7 @@
 
       const dayKey = state.currentDay;
       const meta = DAY_META[dayKey];
-      const exercises = dayExercises(dayKey);
+      const exercises = viewingSessionDate ? dayExercisesForDate(dayKey, viewingSessionDate) : dayExercises(dayKey);
       document.body.style.setProperty("--day", meta.color);
       document.getElementById("dayTitle").textContent = meta.name;
       document.getElementById("lengthFullBtn").setAttribute("aria-pressed", state.lengthMode === "full" ? "true" : "false");
@@ -7919,9 +8147,10 @@
     }
 
     // The one way into a day from home: week strip (incl. Next up / Resume), today card, bottom-nav Log.
-    function enterDay(dayKey) {
+    function enterDay(dayKey, dateStamp) {
       closeBrowseExercise();
-      openDay(dayKey);
+      openDay(dayKey, dateStamp);
+      if (viewingSessionDate) { forgetResume(dayKey); return; }
       const target = resumeTarget(dayKey);
       if (!target) { forgetResume(dayKey); return; }
       openExercise(target);
@@ -7930,6 +8159,7 @@
     function goHome() {
       rememberOnLeave();
       cancelLongPress();
+      viewingSessionDate = null;
       view = "home";
       activeExerciseId = null;
       selectedReps = "";
@@ -7967,17 +8197,25 @@
     }
 
     function dayIsComplete(day) {
+      if (!dayOrder().includes(day)) return false;
+      const today = todayStamp();
+      const session = state.sessions
+        .filter(item => selectedSession(item) && item.day === day && sessionHasSets(item))
+        .sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt.localeCompare(a.updatedAt) || state.sessions.indexOf(b) - state.sessions.indexOf(a))[0];
+      if (session && (session.markedDone || sessionExercisesComplete(session) || dayCompleteOnDate(day, session.date))) return true;
       const setsByExercise = latestSetsForDay(day);
-      return dayOrder().includes(day) && dayExercises(day).every(exercise => exerciseSetsComplete(displayExercise(exercise), setsByExercise[exercise.id]));
+      return dayExercises(day).every(exercise => exerciseSetsComplete(displayExercise(exercise), setsByExercise[exercise.id]));
     }
 
     function nextRoutineDay() {
-      const today = fileStamp(new Date());
+      const today = todayStamp();
       const logged = state.sessions.filter(item => selectedSession(item) && item.date <= today && sessionHasSets(item));
       const latest = logged.slice().sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt.localeCompare(a.updatedAt) || state.sessions.indexOf(b) - state.sessions.indexOf(a))[0];
       if (!latest) return dayOrder()[0];
-      if (!dayIsComplete(latest.day)) return latest.day;
-      return dayOrder()[(dayOrder().indexOf(latest.day) + 1) % dayOrder().length];
+      if (latest.markedDone || sessionExercisesComplete(latest) || dayCompleteOnDate(latest.day, latest.date) || dayIsComplete(latest.day)) {
+        return dayOrder()[(dayOrder().indexOf(latest.day) + 1) % dayOrder().length];
+      }
+      return latest.day;
     }
 
     function logDayKey() {
@@ -8404,6 +8642,7 @@
       if (!prog || programId === "custom") return;
       (prog.days || []).forEach(function (dayKey) {
         if (!BASE_ROUTINE[dayKey]) return;
+        capturePlansBeforeProgramChange(dayKey);
         const slots = {};
         (BASE_ROUTINE[dayKey] || []).concat(ROUTINE[dayKey] || []).forEach(function (ex) { if (ex) slots[ex.id] = true; });
         Object.keys(slots).forEach(function (id) {
@@ -8415,6 +8654,7 @@
           if (!state.logs[dayKey]) state.logs[dayKey] = {};
           if (!Array.isArray(state.logs[dayKey][ex.id])) state.logs[dayKey][ex.id] = emptyExerciseLog(ex);
         });
+        (state.sessions || []).forEach(function (session) { if (session.day === dayKey) syncLiveSessionPlan(session); });
       });
       if (activeExerciseId && !dayOrder().some(function (day) { return (ROUTINE[day] || []).some(function (ex) { return ex.id === activeExerciseId; }); })) activeExerciseId = null;
       saveState();
@@ -12446,10 +12686,14 @@
 
 
 
-    function openDay(dayKey) {
+    function openDay(dayKey, dateStamp) {
       if (!dayOrder().includes(dayKey)) {
         return;
       }
+      const today = todayStamp();
+      const open = findOpenSession(dayKey, null);
+      if (dateStamp && dateStamp < today && !(open && open.date === dateStamp && !open.markedDone)) viewingSessionDate = dateStamp;
+      else viewingSessionDate = null;
       cancelLongPress();
       closeSettings();
       removeConfirmId = null;
@@ -12472,6 +12716,7 @@
     }
 
     function openExercise(exerciseId) {
+      if (viewingSessionDate) return;
       if (view === "workout" && !activeExerciseId) listScroll = { day: state.currentDay, y: window.scrollY, sig: listSignature(state.currentDay) };
       weightDraft = null;
       customRepsOpen = false;
@@ -15122,7 +15367,7 @@
         return;
       }
       const open = event.target.closest("[data-hd-open]");
-      if (open) { closeHomeDay(); enterDay(open.getAttribute("data-hd-open")); return; }
+      if (open) { closeHomeDay(); enterDay(open.getAttribute("data-hd-open"), open.getAttribute("data-hd-stamp")); return; }
       const edit = event.target.closest("[data-sleep-edit]");
       if (edit) { const d = homeDayStamp; closeHomeDay(); homeDayReturn = d; openSleepEditor(edit.getAttribute("data-sleep-edit")); return; }
       if (event.target.closest("[data-hd-sleepset]")) { closeHomeDay(); openSleepSettings(); return; }
