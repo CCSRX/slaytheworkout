@@ -4900,9 +4900,10 @@
       if (list.length > 40) list.splice(0, list.length - 40);
     }
 
-    // Standard programs reflow later training days along the cycle after a drag. Custom day order is user-set and stays as-is.
+    // After a drag, later training days follow the program cycle (PPL, Upper/Lower, Full Body, or the saved Custom day order).
+    // Edit custom days (the day list itself) is not changed by week or month drags.
     function cycleReflowEnabled() {
-      return state.program !== "custom";
+      return state.program !== "custom" || customActiveDays().length > 0;
     }
 
     function reflowTrainingDays(plan, startIndex, startKey, minIndex) {
@@ -7669,6 +7670,7 @@
     }
 
     function splitIsCustomized(programId) {
+      if (programId === "custom") return false;
       const prog = PROGRAMS[programId];
       return !!(prog && (prog.days || []).some(workoutIsCustomized));
     }
@@ -7723,8 +7725,9 @@
 
     function resetSplitToDefault(programId) {
       const prog = PROGRAMS[programId];
-      if (!prog) return;
+      if (!prog || programId === "custom") return;
       (prog.days || []).forEach(function (dayKey) {
+        if (!BASE_ROUTINE[dayKey]) return;
         const slots = {};
         (BASE_ROUTINE[dayKey] || []).concat(ROUTINE[dayKey] || []).forEach(function (ex) { if (ex) slots[ex.id] = true; });
         Object.keys(slots).forEach(function (id) {
@@ -13913,7 +13916,7 @@
         map[from.stamp] = "key:" + tk;
         map[to.stamp] = "key:" + fk;
       } else if (from.dayKey && to.dayKey) {
-        // Custom (or fallback): swap two training days; the layout stays.
+        // Fallback when cycle reflow is off: swap two training days; the layout stays.
         const srcFrom = from.srcStamp || from.stamp, srcTo = to.srcStamp || to.stamp;
         map[from.stamp] = srcTo === from.stamp ? "train" : "from:" + srcTo;
         map[to.stamp] = srcFrom === to.stamp ? "train" : "from:" + srcFrom;
