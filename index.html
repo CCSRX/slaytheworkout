@@ -810,8 +810,10 @@
     .browse-split[data-cust-movable] > summary { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
     .browse-split.cust-drag-source { opacity: 0.35; }
     .browse-split.cust-drop-target { outline: 3px dashed var(--acc); outline-offset: 2px; }
-    .cust-drag-ghost { position: fixed; z-index: 80; pointer-events: none; margin: 0; transform: scale(1.03) rotate(-1deg); box-shadow: 0 12px 28px rgba(0,0,0,0.45); }
+    .cust-drag-ghost { position: fixed; z-index: 90; pointer-events: none; margin: 0; box-sizing: border-box; transform: scale(1.03) rotate(-1deg); box-shadow: 0 12px 28px rgba(0,0,0,0.45); border-radius: 16px; overflow: hidden; background: var(--card-2); -webkit-user-select: none; user-select: none; }
+    .cust-drag-ghost ul, .cust-drag-ghost .cust-edit, .cust-drag-ghost .browse-day, .cust-drag-ghost .browse-add-form, .cust-drag-ghost .browse-edit-confirm, .cust-drag-ghost .browse-edit-actions, .cust-drag-ghost .cust-section-tools { display: none !important; }
     body.cust-day-dragging { overflow: hidden; touch-action: none; }
+    body.cust-day-dragging #exercisesBrowseBody [data-program="custom"] details.browse-split[data-cust-movable] { transition: transform 0.16s ease; }
     .cust-field { display: grid; gap: 6px; font-size: 12px; font-weight: 800; color: var(--mute); }
     .cust-name { width: 100%; min-height: 44px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; font-size: 16px; font-weight: 800; box-sizing: border-box; }
     .cust-swatches { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
@@ -881,7 +883,7 @@
     #weeklyView .week-status .week-open,
     #weeklyView .week-half,
     #weeklyView .month-cell { touch-action: none; }
-    .week-status.drag-source, .month-cell.drag-source { opacity: 0.35; }
+    .week-status.drag-source, .week-half.drag-source, .month-cell.drag-source { opacity: 0.35; }
 
     .month-cell.drop-target { outline: 3px dashed var(--acc); outline-offset: 1px; }
     .week-status.drop-target { outline: 3px dashed var(--acc); outline-offset: 2px; }
@@ -906,7 +908,11 @@
     .week-status.week-split .week-half-next strong { font-size: 14px; }
     .week-status.week-split .week-dow { font-size: 12px; line-height: 1.2; }
     .hd-next-note { margin: 8px 0 0; font-size: 13px; color: var(--mute); }
-    .week-drag-ghost { position: fixed; z-index: 60; pointer-events: none; margin: 0; transform: scale(1.04) rotate(-1deg); box-shadow: 0 12px 28px rgba(0,0,0,0.45); transition: transform 0.12s; }
+    .week-drag-ghost { position: fixed; z-index: 90; pointer-events: none; margin: 0; box-sizing: border-box; transform: scale(1.04) rotate(-1deg); box-shadow: 0 12px 28px rgba(0,0,0,0.45); border-radius: 12px; overflow: hidden; -webkit-user-select: none; user-select: none; }
+    .week-drag-ghost.week-open::after { display: none; content: none; }
+    .week-drag-ghost-half { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 1px; padding: 8px 12px; border-radius: 14px; min-height: 52px; font: inherit; font-size: 15px; font-weight: 800; color: #101820; text-align: left; }
+    .week-drag-ghost-half strong { font-size: 15px; line-height: 1.2; }
+    .week-drag-ghost-half .next-wk-label { display: block; font-size: 9px; font-weight: 800; letter-spacing: 0.02em; text-transform: uppercase; opacity: 0.82; line-height: 1.15; margin-top: 1px; }
     .week-reset { display: block; margin: 8px 0 0; padding: 6px 10px; min-height: 0; background: transparent; color: var(--mute); border: 1px solid var(--line); border-radius: 999px; font-size: 13px; }
     body.week-dragging { overflow: hidden; touch-action: none; }
     .exercise-row .ex-main { position: relative; flex: 1; min-width: 0; display: flex; }
@@ -919,7 +925,7 @@
     .exercise-row.drag-source { opacity: 0.35; }
     .exercise-row.drop-target .exercise-btn,
     .exercise-row.drop-target .exercise-card { outline: 3px dashed var(--acc); outline-offset: 2px; }
-    .ex-drag-ghost { position: fixed; z-index: 60; pointer-events: none; margin: 0; transform: scale(1.03); box-shadow: 0 12px 28px rgba(0,0,0,0.45); border-radius: 16px; }
+    .ex-drag-ghost { position: fixed; z-index: 90; pointer-events: none; margin: 0; box-sizing: border-box; transform: scale(1.03) rotate(-1deg); box-shadow: 0 12px 28px rgba(0,0,0,0.45); border-radius: 16px; -webkit-user-select: none; user-select: none; }
     body.ex-dragging { touch-action: none; }
     .remove-confirm { margin: -3px 0 10px; padding: 10px 12px; background: var(--card-2); border: 1px solid var(--line); border-radius: 14px; font-size: 14px; }
     .remove-confirm p { margin: 0 0 8px; }
@@ -14020,7 +14026,7 @@
         document.body.appendChild(ghost);
         row.classList.add("drag-source");
         document.body.classList.add("ex-dragging");
-        drag = { row, ghost, left: r.left, dy: p.y - r.top, from: row.dataset.exRow, target: null, y: p.y };
+        drag = { row, ghost, dx: p.x - r.left, dy: p.y - r.top, left: r.left, from: row.dataset.exRow, target: null, x: p.x, y: p.y };
         requestAnimationFrame(autoScroll);
         if (navigator.vibrate) { try { navigator.vibrate(15); } catch (err) {} }
       }
@@ -14036,9 +14042,11 @@
         requestAnimationFrame(autoScroll);
       }
       function move(p) {
+        if (p.x != null) drag.x = p.x;
         drag.y = p.y;
+        drag.ghost.style.left = ((drag.x || drag.left) - drag.dx) + "px";
         drag.ghost.style.top = (p.y - drag.dy) + "px";
-        const over = rowAt(drag.left + 40, p.y);
+        const over = rowAt((drag.x != null ? drag.x : (drag.left + 40)), p.y);
         if (over !== drag.target) {
           clearTarget();
           if (over && over !== drag.row) { over.classList.add("drop-target"); drag.target = over; }
@@ -14140,10 +14148,25 @@
       function clearTarget() { if (drag && drag.target) { drag.target.classList.remove("drop-target"); drag.target = null; } }
       function start(card, p) {
         const r = card.getBoundingClientRect();
-        const ghost = card.cloneNode(true);
-        ghost.classList.add("week-drag-ghost");
-        ghost.removeAttribute("data-movable");
-        ghost.style.width = r.width + "px";
+        let ghost;
+        if (card.classList.contains("week-half")) {
+          ghost = document.createElement("div");
+          ghost.className = "week-drag-ghost week-drag-ghost-half";
+          if (card.classList.contains("workout")) ghost.classList.add("workout");
+          if (card.classList.contains("rest")) ghost.classList.add("rest");
+          const name = ((card.querySelector("strong") || {}).textContent || "").trim() || "Rest";
+          const isNext = card.getAttribute("data-half") === "next" || card.getAttribute("data-plan") === "next";
+          const cs = getComputedStyle(card);
+          ghost.style.background = cs.backgroundColor;
+          ghost.style.color = cs.color || "#101820";
+          ghost.innerHTML = "<strong>" + escapeHtml(name) + "</strong>" + (isNext ? '<span class="next-wk-label">Next week</span>' : "");
+        } else {
+          ghost = card.cloneNode(true);
+          ghost.classList.add("week-drag-ghost");
+          ghost.removeAttribute("data-movable");
+        }
+        ghost.style.width = Math.round(r.width) + "px";
+        ghost.style.height = Math.round(r.height) + "px";
         ghost.style.left = r.left + "px";
         ghost.style.top = r.top + "px";
         document.body.appendChild(ghost);
@@ -14260,53 +14283,77 @@
         const el = document.elementFromPoint(x, y);
         return el && el.closest ? el.closest('#exercisesBrowseBody [data-program="custom"] details.browse-split[data-cust-movable]') : null;
       }
-      function clearTarget() { if (drag && drag.target) { drag.target.classList.remove("cust-drop-target"); drag.target = null; } }
-      function start(row, p) {
-        const r = row.getBoundingClientRect();
-        const ghost = document.createElement("div");
-        ghost.className = "browse-split cust-drag-ghost";
-        const sum = row.querySelector("summary");
-        ghost.textContent = sum ? sum.textContent.replace(/\s+/g, " ").trim() : "";
-        ghost.style.width = r.width + "px";
-        ghost.style.left = r.left + "px";
-        ghost.style.top = r.top + "px";
-        ghost.style.background = getComputedStyle(row).backgroundColor || "var(--card-2)";
-        document.body.appendChild(ghost);
-        row.classList.add("cust-drag-source");
-        document.body.classList.add("cust-day-dragging");
-        drag = { row, ghost, dy: p.y - r.top, y: p.y, from: row.getAttribute("data-browse-workout"), target: null };
-        if (navigator.vibrate) { try { navigator.vibrate(15); } catch (err) {} }
+      function rowsOf() {
+        return Array.prototype.slice.call(document.querySelectorAll('#exercisesBrowseBody [data-program="custom"] details.browse-split[data-cust-movable]'));
       }
-      function move(p) {
-        if (!drag) return;
-        drag.y = p.y;
-        drag.ghost.style.top = (p.y - drag.dy) + "px";
-        const over = rowAt(p.x, p.y);
+      function clearTarget() { if (drag && drag.target) { drag.target.classList.remove("cust-drop-target"); drag.target = null; } }
+      function clearSlides() { rowsOf().forEach(row => { row.style.transform = ""; }); }
+      function slideRows(y) {
+        if (!drag || !drag.origins) return;
+        const origins = drag.origins;
+        const from = drag.fromIndex;
+        let insert = origins.length - 1;
+        for (let i = 0; i < origins.length; i += 1) {
+          if (y < origins[i].top + origins[i].height / 2) { insert = i; break; }
+        }
+        drag.insert = insert;
+        const gap = 12;
+        origins.forEach((o, i) => {
+          if (o.row === drag.row) return;
+          let shift = 0;
+          if (from < insert && i > from && i <= insert) shift = -(drag.height + gap);
+          if (from > insert && i >= insert && i < from) shift = (drag.height + gap);
+          o.row.style.transform = shift ? "translateY(" + shift + "px)" : "";
+        });
+        const over = origins[insert] ? origins[insert].row : null;
         if (over !== drag.target) {
           clearTarget();
           if (over && over !== drag.row) { over.classList.add("cust-drop-target"); drag.target = over; }
         }
       }
+      function start(row, p) {
+        const r = row.getBoundingClientRect();
+        const list = rowsOf();
+        const origins = list.map((el, i) => {
+          const b = el.getBoundingClientRect();
+          return { row: el, top: b.top, height: b.height, index: i, id: el.getAttribute("data-browse-workout") };
+        });
+        const ghost = row.cloneNode(true);
+        ghost.classList.add("cust-drag-ghost");
+        ghost.removeAttribute("data-cust-movable");
+        ghost.removeAttribute("open");
+        ghost.open = false;
+        ghost.querySelectorAll("ul, .cust-edit, .browse-add-form, .browse-edit-confirm, .browse-edit-actions, .cust-section-tools, .browse-day").forEach(el => el.remove());
+        ghost.style.width = Math.round(r.width) + "px";
+        ghost.style.left = r.left + "px";
+        ghost.style.top = r.top + "px";
+        document.body.appendChild(ghost);
+        row.classList.add("cust-drag-source");
+        document.body.classList.add("cust-day-dragging");
+        drag = { row, ghost, dx: p.x - r.left, dy: p.y - r.top, y: p.y, from: row.getAttribute("data-browse-workout"), fromIndex: list.indexOf(row), insert: list.indexOf(row), origins, height: r.height, target: null };
+        slideRows(p.y);
+        if (navigator.vibrate) { try { navigator.vibrate(15); } catch (err) {} }
+      }
+      function move(p) {
+        if (!drag) return;
+        drag.y = p.y;
+        drag.ghost.style.left = (p.x - drag.dx) + "px";
+        drag.ghost.style.top = (p.y - drag.dy) + "px";
+        slideRows(p.y);
+      }
       function finish(commit) {
         if (!drag) return;
-        const toEl = drag.target;
-        const fromId = drag.from;
-        const toId = toEl ? toEl.getAttribute("data-browse-workout") : null;
-        const dropY = drag.y;
+        const from = drag.fromIndex;
+        const to = drag.insert;
         drag.ghost.remove();
         drag.row.classList.remove("cust-drag-source");
         clearTarget();
+        clearSlides();
         document.body.classList.remove("cust-day-dragging");
         drag = null;
         suppressClick = true;
         setTimeout(() => { suppressClick = false; }, 700);
-        if (!commit || !toId || toId === fromId) return;
-        const from = CUSTOM_PROGRAM.days.indexOf(fromId);
-        let to = CUSTOM_PROGRAM.days.indexOf(toId);
-        if (from < 0 || to < 0) return;
-        const mid = toEl.getBoundingClientRect();
-        if (dropY > (mid.top + mid.height / 2)) to += 1;
-        if (from < to) to -= 1;
+        if (!commit || to == null || to === from || from < 0 || to < 0) return;
         reorderCustomDay(from, to);
       }
       function cancelPending() { if (pending) { clearTimeout(pending.timer); pending = null; } }
