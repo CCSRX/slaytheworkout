@@ -3103,7 +3103,7 @@
         const rows = state.logs[dayKey] && state.logs[dayKey][exerciseId];
         if (!Array.isArray(rows) || !rows.some(setHasReps)) return false;
         const date = state.logDates && state.logDates[dayKey] && state.logDates[dayKey][exerciseId];
-        return date === fileStamp(new Date());
+        return date === todayStamp() || date === openSessionDate(dayKey);
       } catch (error) { return false; }
     }
 
@@ -3255,7 +3255,7 @@
       for (let d = 0; d < dayKeys.length; d += 1) {
         const dayKey = dayKeys[d];
         const savedDay = savedLogs && savedLogs[dayKey] ? savedLogs[dayKey] : {};
-        const exercises = ROUTINE[dayKey];
+        const exercises = ROUTINE[dayKey] || [];
         for (let e = 0; e < exercises.length; e += 1) {
           const exercise = exercises[e];
           let savedRows = savedDay[exercise.id] || [];
@@ -3424,9 +3424,10 @@
           updatedAt: state.updatedAt && state.updatedAt[dayKey] ? state.updatedAt[dayKey] : "",
           exercises: {}
         };
-        for (let e = 0; e < exercises.length; e += 1) {
-          const exercise = exercises[e];
-          const rows = state.logs[dayKey][exercise.id];
+        const list = exercises || [];
+        for (let e = 0; e < list.length; e += 1) {
+          const exercise = list[e];
+          const rows = (state.logs[dayKey] && state.logs[dayKey][exercise.id]) || [];
           const sets = [];
           for (let s = 0; s < rows.length; s += 1) {
             sets.push({
@@ -3618,6 +3619,7 @@
       state.updatedAt = normalizeUpdatedAt(updatedAt);
       state.sessions = normalizeSessions(payload.sessions);
       state.logDates = normalizeLogDates(payload.logDates, payload.updatedAt);
+      repairOvernightSessions();
       if (payload.restDuration != null) state.restDuration = normalizeRestDuration(payload.restDuration);
       if (payload.bodyWeight != null) state.bodyWeight = normalizeBodyWeight(payload.bodyWeight);
       state.achievements = normalizeAchievements(payload.achievements);
@@ -3918,7 +3920,7 @@
     }
 
     function lastPerformanceInfo(day, exercise) {
-      const today = fileStamp(new Date());
+      const today = openSessionDate(day) || todayStamp();
       const previous = exerciseSessions(day, exercise.id).find(session => session.date !== today);
       if (!previous || !previous.exercises[exercise.id]) return { empty: true };
       const rows = previous.exercises[exercise.id].sets;
@@ -3955,7 +3957,7 @@
     }
 
     function suggestionRows(exercise, rows) {
-      const isToday = state.logDates[state.currentDay]?.[exercise.id] === fileStamp(new Date());
+      const isToday = state.logDates[state.currentDay]?.[exercise.id] === todayStamp() || state.logDates[state.currentDay]?.[exercise.id] === openSessionDate(state.currentDay);
       if (isToday && rows.some(setHasReps)) return rows;
       const recent = exerciseSessions(state.currentDay, exercise.id)[0];
       // Today's typed or prefilled weight is a target, not proof of progression at that load.
@@ -5724,8 +5726,10 @@
         const moved = !trained && slot.movedFrom ? ' <span class="month-moved" aria-label="moved for work">↷</span>' : "";
         const inner = '<span class="month-num">' + dayNum + '</span><span class="month-kind">' + escapeHtml(slot.dayKey ? slot.name : (slot.workBlocked ? "Work" : "Rest")) + (mark ? ' <span class="month-mark">' + mark + "</span>" : "") + moved + "</span>" + workTxt;
         homeSlotByStamp[slot.stamp] = Object.assign({}, slot, { status: trained ? "Done" : (partly ? "Not finished" : (slot.missed ? "Missed" : (slot.dayKey ? (slot.movedFrom ? "Moved for work" : "Not yet") : (slot.workBlocked ? "Work day" : "Rest day")))) });
-        const movable = !trained && slot.stamp >= month.today;
-        return '<button type="button" class="' + classes + '" data-home-day="' + slot.stamp + '" data-stamp="' + slot.stamp + '"' + (movable ? ' data-movable="1"' : '') + ' aria-label="' + (slot.dayKey ? slot.name : (slot.workBlocked ? "Work" : "Rest")) + " on " + displaySessionDate(slot.stamp, false) + (trained ? ", done" : "") + ', tap to see and edit"' + colorStyle + ">" + inner + "</button>";
+        const weekStart = fileStamp(week.monday);
+        const inThisWeek = slot.stamp >= weekStart && slot.stamp <= fileStamp(week.sunday);
+        const movable = (inThisWeek && slot.stamp < month.today) || (!trained && slot.stamp >= month.today);
+        return '<button type="button" class="' + classes + '" data-home-day="' + slot.stamp + '" data-stamp="' + slot.stamp + '"' + (movable ? ' data-movable="1"' : '') + (movable ? ' data-drop="1"' : '') + (inThisWeek && slot.stamp < month.today ? ' data-plan="this"' : '') + ' aria-label="' + (slot.dayKey ? slot.name : (slot.workBlocked ? "Work" : "Rest")) + " on " + displaySessionDate(slot.stamp, false) + (trained ? ", done" : "") + ', tap to see and edit"' + colorStyle + ">" + inner + "</button>";
       }).join("");
       const nextName = nextSlot ? nextSlot.name : DAY_META[week.next].name;
       const nextDayKey = nextSlot ? nextSlot.dayKey : week.next;
@@ -6217,11 +6221,12 @@
     function removeLoggedSet(exercise, setIndex) {
       const day = activeLogDay();
       const logDate = state.logDates[day] && state.logDates[day][exercise.id];
-      if (logDate && logDate !== fileStamp(new Date())) {
+      const sessionDate = openSessionDate(day) || todayStamp();
+      if (logDate && logDate !== todayStamp() && logDate !== sessionDate) {
         prepareExerciseForToday(day, exercise.id);
         saveState();
         render();
-        return false; // A hold spanning midnight must not copy yesterday's reps into today.
+        return false; // A hold on a previous day's leftover log must not copy those reps into today.
       }
       const rows = (state.logs[day] && state.logs[day][exercise.id]) || [];
       if (lastLoggedSetIndex(rows) !== setIndex || !setHasReps(rows[setIndex])) {
@@ -6765,11 +6770,12 @@
 
     // v179: only sets logged today count. Rows left from the last time this day was trained do not.
     function dayHasLoggedWorkToday(dayKey) {
-      const today = fileStamp(new Date());
-      if ((state.sessions || []).some(session => session.date === today && session.day === dayKey && sessionHasSets(session))) return true;
+      const today = todayStamp();
+      const open = openSessionDate(dayKey);
+      if ((state.sessions || []).some(session => (session.date === today || session.date === open) && session.day === dayKey && sessionHasSets(session))) return true;
       const dates = (state.logDates && state.logDates[dayKey]) || {};
       const logs = (state.logs && state.logs[dayKey]) || {};
-      return Object.keys(dates).some(id => dates[id] === today && (logs[id] || []).some(setHasReps));
+      return Object.keys(dates).some(id => (dates[id] === today || dates[id] === open) && (logs[id] || []).some(setHasReps));
     }
 
     function dayLogsComplete(dayKey) {
@@ -6789,7 +6795,7 @@
         return line ? '<li><strong>' + escapeHtml(displayExercise(ex).name) + '</strong><span>' + escapeHtml(line) + '</span></li>' : "";
       }).join("");
       if (!items) {
-        const today = fileStamp(new Date());
+        const today = openSessionDate(dayKey) || todayStamp();
         const session = (state.sessions || []).filter(function (s) { return s.date === today && s.day === dayKey && sessionHasSets(s); }).pop();
         const source = session ? session.exercises : ((state.logs && state.logs[dayKey]) || {});
         items = Object.keys(source).map(function (id) {
@@ -7426,7 +7432,7 @@
     }
     function rememberResume(day, id) {
       const map = readResume();
-      map[day] = { id: id, date: fileStamp(new Date()), program: state.program };
+      map[day] = { id: id, date: openSessionDate(day) || todayStamp(), program: state.program };
       writeResume(map);
     }
     function forgetResume(day) {
@@ -7471,7 +7477,9 @@
       if (!saved) return null;
       const exercise = findExercise(dayKey, saved.id);
       const list = dayExercises(dayKey);
-      if (saved.date !== fileStamp(new Date()) || saved.program !== state.program || !exercise || !exerciseInCurrentMode(dayKey, saved.id) || list.every(ex => doneToday(dayKey, ex))) return null;
+      const resumeDate = todayStamp();
+      const openDate = openSessionDate(dayKey);
+      if ((saved.date !== resumeDate && saved.date !== openDate) || saved.program !== state.program || !exercise || !exerciseInCurrentMode(dayKey, saved.id) || list.every(ex => doneToday(dayKey, ex))) return null;
       if (!doneToday(dayKey, exercise)) return saved.id;
       // Already finished: the next unfinished exercise in the day (wrapping round), never back into a done one.
       const start = list.findIndex(ex => ex.id === saved.id);
