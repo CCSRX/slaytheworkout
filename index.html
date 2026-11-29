@@ -1902,6 +1902,92 @@
     }
     body.rest-open { padding-bottom: calc(24px + var(--nav-height) + var(--sab) + 64px); }
     .today-shortcut-label { opacity: 0.8; }
+    /* v293: deeper visual + UX polish. Week header layout unchanged. */
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible,
+    textarea:focus-visible,
+    [role="button"]:focus-visible,
+    .week-open:focus-visible,
+    .month-cell:focus-visible,
+    .swap-option:focus-visible,
+    .browse-lib-item:focus-visible {
+      outline: 2px solid var(--acc);
+      outline-offset: 2px;
+    }
+    .exercise-card .swap-btn,
+    .exercise-card .preview-btn,
+    .exercise-card .remove-ex-btn {
+      flex-basis: 44px;
+      width: 44px;
+      height: 44px;
+      min-height: 44px;
+    }
+    .exercise.logging .log-title-row .preview-btn {
+      width: 44px;
+      flex-basis: 44px;
+      height: 44px;
+      min-height: 44px;
+    }
+    #workoutScreen.is-logging .length-switch { min-height: 44px; }
+    .exercise.logging .scheme-tap { min-height: 44px; }
+    .rest-actions button, .rest-presets button {
+      min-height: 44px;
+      height: 44px;
+      border-radius: 12px;
+    }
+    .week-drag-hint-ok { min-height: 44px; }
+    .sd-edit { min-height: 44px; padding: 0 14px; }
+    .breath-mode button { min-height: 44px; }
+    .reset-day-btn { min-height: 44px; }
+    .reset-day-actions button { min-height: 44px; }
+    .remove-confirm .row-actions button, .add-ex-form .row-actions button { min-height: 44px; }
+    .browse-add-groups button,
+    .browse-day-reset, .browse-split-reset, .browse-add-btn,
+    .browse-edit-actions button,
+    .browse-edit-toggle { min-height: 44px; }
+    .exercise-row .remove-ex-btn {
+      width: 44px;
+      height: 44px;
+      min-height: 44px;
+      top: 2px;
+      right: 2px;
+    }
+    .exercise-row .ex-main .exercise-btn { padding-right: 48px; }
+    .exercise-row .drag-handle { flex-basis: 44px; width: 44px; }
+    .week-reset { min-height: 44px; padding: 0 14px; }
+    .wk-copy { min-height: 44px; }
+    .sleep-cal-nav button { width: 44px; height: 44px; }
+    .wk-row input { font-size: 16px; }
+    .rep-custom-input { border-radius: 12px; }
+    .swap-picker {
+      z-index: 50;
+      padding: calc(16px + var(--sat)) calc(16px + var(--sar)) calc(16px + var(--nav-height) + var(--sab)) calc(16px + var(--sal));
+    }
+    .swap-picker-sheet { padding: 18px 16px 20px; }
+    .day-complete {
+      padding: calc(16px + var(--sat)) calc(16px + var(--sar)) calc(16px + var(--sab)) calc(16px + var(--sal));
+    }
+    .ach-detail {
+      padding: calc(16px + var(--sat, 0px)) calc(16px + var(--sar, 0px)) calc(16px + var(--sab, 0px)) calc(16px + var(--sal, 0px));
+    }
+    .day-complete-card { padding: 22px 18px 18px; }
+    .exercise.logging .set-legend { margin-bottom: 6px; }
+    .exercise.logging .set-help { margin-bottom: 8px; }
+    body.rest-open { padding-bottom: calc(24px + var(--nav-height) + var(--sab) + 72px); }
+    body.rest-open .achievement-toast,
+    body.rest-open .app-toast {
+      bottom: calc(var(--nav-height) + 16px + var(--sab, 0px) + 72px);
+    }
+    body[data-theme="light"] .data-btn.danger {
+      border-color: #e8b4ac;
+      color: #a32a20;
+    }
+    body[data-theme="light"] .data-btn.danger:active { background: #fdeceb; }
+    .browse-lib-item, .record-line, .ach-badge, .swap-option, .hd-ex li {
+      overflow-wrap: anywhere;
+    }
+    #workoutScreen.is-logging { padding-bottom: 8px; }
     @media (prefers-reduced-motion: reduce) {
       .data-btn, .nav-button, .exercise-btn, .length-switch, .program-option,
       .ob-option, .equipment-toggle, .today-shortcut-btn, .settings-btn,
@@ -5724,8 +5810,11 @@
       const sun = new Date(fileStamp(sunday) + "T12:00:00");
       const sameMonth = mon.getMonth() === sun.getMonth() && mon.getFullYear() === sun.getFullYear();
       const sameYear = mon.getFullYear() === sun.getFullYear();
-      if (sameMonth) return mon.getDate() + "–" + sun.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-      if (sameYear) return mon.toLocaleDateString("en-GB", { day: "numeric", month: "short" }) + " – " + sun.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+      const thisYear = new Date().getFullYear();
+      const showYear = mon.getFullYear() !== thisYear || sun.getFullYear() !== thisYear;
+      const endFmt = { day: "numeric", month: "short", ...(showYear ? { year: "numeric" } : {}) };
+      if (sameMonth) return mon.getDate() + "–" + sun.toLocaleDateString("en-GB", endFmt);
+      if (sameYear) return mon.toLocaleDateString("en-GB", { day: "numeric", month: "short" }) + " – " + sun.toLocaleDateString("en-GB", endFmt);
       return displaySessionDate(fileStamp(monday)) + " – " + displaySessionDate(fileStamp(sunday));
     }
 
@@ -7343,8 +7432,8 @@
       const warmup = warmupReminderText(exercise, rows, dayKey);
       if (warmup) parts.push('<p class="warmup-note">' + escapeHtml(warmup) + '</p>');
       if (exercise.tip) parts.push('<p class="warmup-note exercise-tip">' + escapeHtml(exercise.tip) + '</p>');
-      parts.push('<p class="set-legend"><span class="legend-top">Orange ✓</span> = hit top of rep range, so add a little weight next time · <span class="legend-logged">Green</span> = below top</p>');
-      parts.push('<p class="set-help">Tap to edit; hold the latest set 2 seconds to remove.</p>');
+      parts.push('<p class="set-legend"><span class="legend-top">Top ✓</span> = hit the top of the range, so add a little weight next time · <span class="legend-logged">Below top</span> = keep working toward it</p>');
+      parts.push('<p class="set-help">Tap a set to edit it. Press and hold the last set to remove it.</p>');
       parts.push(renderSessionHistory(exercise, dayKey));
       parts.push("</section>");
       return parts.join("");
