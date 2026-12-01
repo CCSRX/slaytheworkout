@@ -1608,6 +1608,31 @@
     .record-line.new strong { color: #f0c56a; }
     body[data-theme="light"] .record-line.new strong { color: #805200; }
     .summary-legend { margin: 14px 0 28px; padding: 12px 14px; border-radius: 14px; background: var(--card-2); color: var(--mute); font-size: 12px; line-height: 1.5; }
+    .home-stats { display: flex; align-items: baseline; gap: 14px; width: 100%; margin: 12px 0 0; padding: 9px 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--card-2); color: var(--text); font: inherit; font-size: 14px; text-align: left; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+    .home-stats em { font-style: normal; font-size: 11px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--mute); }
+    .home-stats span { color: var(--mute); white-space: nowrap; }
+    .home-stats strong { color: var(--text); font-weight: 800; }
+    .home-stats i { margin-left: auto; font-style: normal; color: var(--mute); font-size: 18px; line-height: 1; }
+    .mv-target .week-dates { margin: 0 0 8px; color: var(--mute); font-size: 13px; }
+    .mv-lead { margin: 0 0 6px; color: #f0c56a; font-size: 14px; font-weight: 700; line-height: 1.4; }
+    .mv-lead.ok { color: var(--acc); }
+    body[data-theme="light"] .mv-lead { color: #805200; }
+    body[data-theme="light"] .mv-lead.ok { color: #2f6b00; }
+    .mv-row { margin: 0 0 6px; padding: 8px 10px 9px; border-radius: 12px; }
+    .mv-row.under { background: rgba(240, 197, 106, 0.07); }
+    body[data-theme="light"] .mv-row.under { background: #fff7e0; }
+    .mv-top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 15px; }
+    .mv-count { color: var(--mute); font-size: 14px; font-weight: 700; }
+    .mv-bar { position: relative; height: 8px; margin-top: 6px; border-radius: 999px; background: var(--line); overflow: hidden; }
+    .mv-bar .mv-band { position: absolute; left: 50%; right: 0; top: 0; bottom: 0; background: rgba(255, 255, 255, 0.10); }
+    body[data-theme="light"] .mv-bar .mv-band { background: rgba(0, 0, 0, 0.10); }
+    .mv-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; }
+    .mv-note { color: var(--mute); font-size: 12px; text-align: right; }
+    .mv-foot { display: flex; justify-content: space-between; gap: 10px; margin-top: 4px; }
+    .mv-split { color: var(--mute); font-size: 12px; }
+    .mv-how { margin: 0 0 8px; color: var(--mute); font-size: 13px; line-height: 1.4; }
+    .mv-note.ok { color: var(--acc); }
+    body[data-theme="light"] .mv-note.ok { color: #2f6b00; }
     .home-insight { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; margin: 12px 0 0; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--card-2); color: var(--text); font: inherit; text-align: left; touch-action: manipulation; }
     .home-insight.green { border-color: #2e5c28; }
     .home-insight.amber { border-color: #6a5420; }
@@ -6345,7 +6370,13 @@
 
     function muscleGroupFor(exerciseId) {
       const slotId = typeof slotIdOf === "function" ? slotIdOf(exerciseId) : exerciseId;
-      return EXERCISE_MUSCLE[exerciseId] || EXERCISE_MUSCLE[slotId] || "";
+      const known = EXERCISE_MUSCLE[exerciseId] || EXERCISE_MUSCLE[slotId] || "";
+      if (known) return known;
+      // v298: custom and library lifts fall back to the muscle the Library tags or the name suggests.
+      const ex = (state.customExercises && state.customExercises[slotId]) || EXERCISES[slotId] || (typeof CUSTOM_EXERCISES !== "undefined" && CUSTOM_EXERCISES[slotId]) || { id: slotId };
+      let group = exerciseMuscleGroup(ex);
+      if (group === "frontDelts" || group === "sideDelts") group = "shoulders";
+      return MUSCLE_ORDER.some(item => item.id === group) ? group : "";
     }
 
     // Returns [{ muscle, quarters }] for one logged set; quarters are share × 4. Main muscle first.
@@ -6387,7 +6418,9 @@
       const totals = emptyMuscleTotals();
       state.sessions.forEach(session => {
         if (session.date < start || session.date > end) return;
+        const removedLifts = sessionRemovedIds(session);
         Object.keys(session.exercises).forEach(exerciseId => {
+          if (removedLifts.has(exerciseId)) return;
           const group = muscleGroupFor(exerciseId);
           const entry = session.exercises[exerciseId];
           if (!group || !entry || !Array.isArray(entry.sets)) return;
@@ -6417,6 +6450,98 @@
 
     function summaryHasSets(totals) {
       return MUSCLE_ORDER.some(muscle => totals[muscle.id] && totals[muscle.id].quarters > 0);
+    }
+
+    // v298: weekly sets per muscle against a 10–20 growth range, plus a quick this-week stats line.
+    const WEEKLY_SET_MIN = 10, WEEKLY_SET_MAX = 20;
+
+    function programMuscleIds() {
+      const ids = new Set();
+      dayOrder().forEach(day => (ROUTINE[day] || []).forEach(ex => {
+        const group = muscleGroupFor(ex.id);
+        if (group) ids.add(group);
+      }));
+      return ids;
+    }
+
+    function weeklySetRowsFor(monday) {
+      const totals = weeklyMuscleSummary(monday);
+      const recent = weeklyMuscleSummary(addCalendarDays(monday, -28), addCalendarDays(monday, -1));
+      const inProgram = programMuscleIds();
+      const weekHasSets = summaryHasSets(totals);
+      const rows = MUSCLE_ORDER.filter(muscle => {
+        const now = totals[muscle.id];
+        const before = recent[muscle.id];
+        return (now && now.quarters > 0) || (before && before.quarters > 0) || inProgram.has(muscle.id);
+      }).map(muscle => {
+        const sets = totals[muscle.id].quarters / 4;
+        const status = sets >= WEEKLY_SET_MIN ? (sets > WEEKLY_SET_MAX ? "high" : "ok") : "under";
+        return { muscle, sets, quarters: totals[muscle.id].quarters, direct: totals[muscle.id].direct, status };
+      });
+      return { rows, weekHasSets };
+    }
+
+    function weeklyTargetHtml() {
+      const week = weeklyProgress();
+      const data = weeklySetRowsFor(week.monday);
+      const span = formatSummarySpan(week.monday, week.sunday);
+      const head = '<h3>This week · sets per muscle</h3><p class="week-dates">' + escapeHtml(span) + ' · aim for ' + WEEKLY_SET_MIN + '–' + WEEKLY_SET_MAX + ' sets per muscle</p><p class="mv-how">Each set counts 1 for its main muscle. Secondary muscles count half a set (minor helpers a quarter).</p>';
+      if (!data.weekHasSets) {
+        return '<section class="week-summary mv-target" aria-label="Weekly sets per muscle">' + head + '<p class="insight-empty">No sets logged yet this week. Somewhere between ' + WEEKLY_SET_MIN + ' and ' + WEEKLY_SET_MAX + ' hard sets per muscle a week is a good range for growth.</p></section>';
+      }
+      const rows = data.rows.map(row => {
+        const pct = Math.min(100, Math.round(row.sets / WEEKLY_SET_MAX * 100));
+        const indirectQ = Math.max(0, row.quarters - row.direct * 4);
+        const split = '<span class="mv-split">' + formatSetCount(row.direct * 4) + ' direct + ' + formatSetCount(indirectQ) + ' from other lifts</span>';
+        const note = row.status === "under"
+          ? '<span class="mv-note">' + formatSetCount(Math.max(0, WEEKLY_SET_MIN * 4 - row.quarters)) + ' to reach ' + WEEKLY_SET_MIN + '</span>'
+          : (row.status === "ok" ? '<span class="mv-note ok">In range</span>' : '<span class="mv-note">Plenty</span>');
+        return '<div class="mv-row ' + row.status + '" data-mv-muscle="' + row.muscle.id + '"><div class="mv-top"><strong>' + row.muscle.name + '</strong><span class="mv-count">' + formatSetCount(row.quarters) + ' sets</span></div>' +
+          '<div class="mv-bar" role="img" aria-label="' + escapeHtml(row.muscle.name + ": " + formatSetCount(row.quarters) + " sets of " + WEEKLY_SET_MIN + " to " + WEEKLY_SET_MAX) + '"><span class="mv-band"></span><i style="width:' + pct + '%;background:' + row.muscle.color + '"></i></div><div class="mv-foot">' + split + note + '</div></div>';
+      }).join("");
+      const under = data.rows.filter(row => row.status === "under").map(row => row.muscle.name);
+      const lead = under.length
+        ? '<p class="mv-lead">Room to add: ' + escapeHtml(under.join(", ")) + '.</p>'
+        : '<p class="mv-lead ok">Everything you train is in range this week.</p>';
+      return '<section class="week-summary mv-target" aria-label="Weekly sets per muscle">' + head + lead + rows +
+        '<p class="summary-note">Counts completed sets Monday to Sunday. A set counts 1 for its main muscle, ½ for each secondary muscle and ¼ for minor helpers, using the same muscle data as the cards below. Removed lifts are left out.</p></section>';
+    }
+
+    function weekStatsData() {
+      const week = weeklyProgress();
+      const start = fileStamp(week.monday), end = fileStamp(week.sunday);
+      let sets = 0;
+      (state.sessions || []).forEach(session => {
+        if (session.date < start || session.date > end) return;
+        const removed = sessionRemovedIds(session);
+        Object.keys(session.exercises || {}).forEach(id => {
+          if (removed.has(id)) return;
+          const entry = session.exercises[id];
+          if (entry && Array.isArray(entry.sets)) sets += entry.sets.filter(setHasReps).length;
+        });
+      });
+      const workouts = week.slots.filter(slot => slot.trained).length;
+      let prs = 0;
+      if (sets > 0) {
+        uniqueExerciseIds().forEach(id => {
+          const rec = recordBook(id);
+          // Only a real record counts: the lift must have been logged before this week too.
+          if (rec && recordIsNew(rec, start, end) && allExerciseSessions(id).some(s => s.date < start)) prs += 1;
+        });
+      }
+      return { workouts, sets, prs };
+    }
+
+    function homeStatsHtml() {
+      const stats = weekStatsData();
+      if (!stats.sets) return "";
+      const bits = [
+        '<span><strong>' + stats.workouts + '</strong> ' + (stats.workouts === 1 ? 'workout' : 'workouts') + '</span>',
+        '<span><strong>' + stats.sets + '</strong> ' + (stats.sets === 1 ? 'set' : 'sets') + '</span>'
+      ];
+      if (stats.prs) bits.push('<span><strong>' + stats.prs + '</strong> ' + (stats.prs === 1 ? 'PR' : 'PRs') + '</span>');
+      const label = bits.map(b => b.replace(/<[^>]+>/g, "")).join(", ");
+      return '<button type="button" class="home-stats" data-home-stats="1" aria-label="This week: ' + escapeHtml(label) + '. Open the weekly summary"><em>This week</em>' + bits.join("") + '<i aria-hidden="true">›</i></button>';
     }
 
     function formatVolume(value) {
@@ -6552,7 +6677,7 @@
       const view = document.getElementById("weeklyView");
       view.setAttribute("aria-label", "This month");
       view.innerHTML = '<h2>This month</h2><p class="week-dates">' + monthLabel + "</p>" +
-        '<p class="next-up">' + (resumeTarget(nextDayKey) ? "Resume" : "Next up") + ": " + nextName + '</p><div class="month-grid">' + headers + cells + '</div>' + homeInsightHtml() + '<p class="program-hint" id="programHint">' + escapeHtml(PROGRAMS[state.program].name) + ' · change in Settings</p><p class="week-note">Tap a day to open it. A check means the workout is done. The outline marks today. Press and hold a day in this week, then drag it to move it. Drop a workout on a past day in this week to plan next week. Work shifts stay put.</p>' + (weekLayoutCustomized() ? '<button type="button" class="week-reset" data-action="reset-week-layout">Reset week layout</button>' : "");
+        '<p class="next-up">' + (resumeTarget(nextDayKey) ? "Resume" : "Next up") + ": " + nextName + '</p><div class="month-grid">' + headers + cells + '</div>' + homeStatsHtml() + homeInsightHtml() + '<p class="program-hint" id="programHint">' + escapeHtml(PROGRAMS[state.program].name) + ' · change in Settings</p><p class="week-note">Tap a day to open it. A check means the workout is done. The outline marks today. Press and hold a day in this week, then drag it to move it. Drop a workout on a past day in this week to plan next week. Work shifts stay put.</p>' + (weekLayoutCustomized() ? '<button type="button" class="week-reset" data-action="reset-week-layout">Reset week layout</button>' : "");
     }
 
     let homeSlotByStamp = {};
@@ -6726,7 +6851,7 @@
       const nextName = nextSlot ? nextSlot.name : DAY_META[week.next].name;
       const nextDayKey = nextSlot ? nextSlot.dayKey : week.next;
       document.getElementById("weeklyView").innerHTML = '<h2>This week</h2><p class="week-dates">Mon–Sun · ' + displayWeekRange(week.monday, week.sunday) + '</p>' +
-        '<p class="next-up">' + (resumeTarget(nextDayKey) ? 'Resume' : 'Next up') + ': ' + nextName + '</p><div class="week-strip">' + cards + '</div>' + homeInsightHtml() + '<p class="program-hint" id="programHint">' + escapeHtml(PROGRAMS[state.program].name) + ' · change in Settings</p><p class="week-note">Tap a day to open it. Press and hold, then drag to move a workout or rest day. Drop a workout on a past day to plan next week — that day keeps what you did, and a Next week half shows the new plan. Work shifts stay put. An unfinished workout carries over. If you train a different day than planned, the rest of the week follows your program order.</p>' + (weekLayoutCustomized() ? '<button type="button" class="week-reset" data-action="reset-week-layout">Reset week layout</button>' : '');
+        '<p class="next-up">' + (resumeTarget(nextDayKey) ? 'Resume' : 'Next up') + ': ' + nextName + '</p><div class="week-strip">' + cards + '</div>' + homeStatsHtml() + homeInsightHtml() + '<p class="program-hint" id="programHint">' + escapeHtml(PROGRAMS[state.program].name) + ' · change in Settings</p><p class="week-note">Tap a day to open it. Press and hold, then drag to move a workout or rest day. Drop a workout on a past day to plan next week — that day keeps what you did, and a Next week half shows the new plan. Work shifts stay put. An unfinished workout carries over. If you train a different day than planned, the rest of the week follows your program order.</p>' + (weekLayoutCustomized() ? '<button type="button" class="week-reset" data-action="reset-week-layout">Reset week layout</button>' : '');
     }
 
     function renderSessionHistory(exercise, day) {
@@ -10390,7 +10515,7 @@
       if (insights) insights.innerHTML = insightsHtml();
       if (summaryTab === "exercises") body.innerHTML = renderExercisesTab(period);
       else if (summaryTab === "records") body.innerHTML = renderRecordsTab(period);
-      else body.innerHTML = renderMusclesTab(period);
+      else body.innerHTML = weeklyTargetHtml() + renderMusclesTab(period);
       if (legend) legend.innerHTML = summaryTab === "records" ? "" : summaryLegendHtml();
     }
 
@@ -15593,6 +15718,7 @@
     document.getElementById("weeklyView").addEventListener("click", event => {
       if (event.target.closest("[data-home-sleep]")) { goSleep(); return; }
       if (event.target.closest("[data-home-insight]")) { goExerciseSummary(); return; }
+      if (event.target.closest("[data-home-stats]")) { summaryRange = "week"; summaryTab = "muscles"; goExerciseSummary(); return; }
       const day = event.target.closest("[data-home-day]");
       if (day) { openTappedHomeDay(day.getAttribute("data-home-day")); return; }
       const open = event.target.closest("[data-open-day]");
