@@ -542,6 +542,18 @@
       inset: 0;
       background: rgba(0, 0, 0, 0.55);
     }
+    .swap-picker,
+    .swap-picker-sheet,
+    .swap-picker-sheet *,
+    .swap-option,
+    .swap-group,
+    .swap-picker-note,
+    .swap-picker-cancel {
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+      -webkit-user-drag: none;
+    }
     .swap-picker-sheet {
       position: relative;
       width: min(520px, 100%);
@@ -564,6 +576,7 @@
       border: 1px solid var(--line);
       background: var(--card-2);
       font-weight: 700;
+      touch-action: manipulation;
     }
     .swap-group { margin: 14px 2px 6px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--mute); }
     .swap-option.current { border-color: var(--acc); outline: 2px solid var(--acc); outline-offset: 1px; }
@@ -941,7 +954,27 @@
     .exercise-row .drag-handle svg { width: 14px; height: 20px; display: block; }
     .exercise-row .remove-ex-btn { position: absolute; top: 6px; right: 6px; width: 30px; height: 30px; min-height: 0; padding: 0; border-radius: 999px; background: transparent; border: 1px solid var(--line); color: var(--mute); font-size: 17px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
     .exercise-row .remove-ex-btn:active { background: var(--card-2); color: var(--text); }
-    .exercise-row[data-ex-row] { touch-action: pan-y; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+    .exercise-row[data-ex-row],
+    .exercise-row[data-ex-row] .exercise-card,
+    .exercise-row[data-ex-row] .exercise-card *,
+    .exercise-card,
+    .exercise-card * {
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+    .exercise-row[data-ex-row] { touch-action: pan-y; }
+    .exercise-card input,
+    .exercise-card textarea,
+    #exercises input,
+    #exercises textarea,
+    #exerciseWeight,
+    [data-rep-custom],
+    [data-add-field] {
+      -webkit-user-select: text;
+      user-select: text;
+      -webkit-touch-callout: default;
+    }
     .exercise-row.drag-source { opacity: 0.35; }
     .exercise-row.drop-target .exercise-btn,
     .exercise-row.drop-target .exercise-card { outline: 3px dashed var(--acc); outline-offset: 2px; }
@@ -4298,12 +4331,35 @@
       swapHoldStartedAt = 0;
     }
 
+    var swapSheetBlockUntil = 0;
+    var swapSheetPointerHeld = false;
+
+    function armSwapSheetGuard() {
+      swapSheetBlockUntil = Date.now() + 350;
+      swapSheetPointerHeld = true;
+    }
+
+    function releaseSwapSheetPointer() {
+      swapSheetPointerHeld = false;
+    }
+
+    function swapSheetBlocked() {
+      return swapSheetPointerHeld || Date.now() < swapSheetBlockUntil;
+    }
+
+    function cancelExerciseCardHold() {
+      if (window.__exDrag && typeof window.__exDrag.cancel === "function") window.__exDrag.cancel();
+    }
+
     function fireSwapHold() {
       if (!swapHoldSlot) return;
       const slot = swapHoldSlot;
       const day = state.currentDay;
       suppressSwapClick = true;
       cancelSwapHold();
+      cancelExerciseCardHold();
+      if (navigator.vibrate) { try { navigator.vibrate(15); } catch (err) {} }
+      armSwapSheetGuard();
       openSwapPicker(slot, day, { correct: true });
     }
 
@@ -14860,19 +14916,41 @@
       const button = event.target.closest("[data-program]");
       if (button) setProgram(button.dataset.program, true);
     });
-    document.getElementById("swapPicker").addEventListener("click", event => {
-      if (event.target.closest("[data-swap-close]")) {
-        closeSwapPicker();
-        return;
+    (function bindSwapPickerGuard() {
+      const picker = document.getElementById("swapPicker");
+      if (!picker) return;
+      function blockIfGuarded(event) {
+        if (!swapSheetBlocked()) return false;
+        if (event.cancelable) event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        return true;
       }
-      const choice = event.target.closest("[data-swap-choice]");
-      if (choice) {
-        const slotId = choice.getAttribute("data-swap-slot");
-        const altId = choice.getAttribute("data-swap-choice");
-        if (correctingSessionDate) applySessionCorrection(slotId, altId);
-        else applyExerciseSwap(slotId, altId);
-      }
-    });
+      ["pointerdown", "pointerup", "pointercancel", "touchstart", "touchend", "touchcancel", "mousedown", "mouseup", "click"].forEach(function (type) {
+        picker.addEventListener(type, blockIfGuarded, true);
+      });
+      picker.addEventListener("contextmenu", function (event) {
+        event.preventDefault();
+        event.stopPropagation();
+      });
+      picker.addEventListener("selectstart", function (event) {
+        event.preventDefault();
+      });
+      picker.addEventListener("click", event => {
+        if (blockIfGuarded(event)) return;
+        if (event.target.closest("[data-swap-close]")) {
+          closeSwapPicker();
+          return;
+        }
+        const choice = event.target.closest("[data-swap-choice]");
+        if (choice) {
+          const slotId = choice.getAttribute("data-swap-slot");
+          const altId = choice.getAttribute("data-swap-choice");
+          if (correctingSessionDate) applySessionCorrection(slotId, altId);
+          else applyExerciseSwap(slotId, altId);
+        }
+      });
+    })();
     document.getElementById("todayShortcut").addEventListener("click", event => {
       const open = event.target.closest("[data-open-day]");
       if (open) enterDay(open.dataset.openDay);
@@ -15143,7 +15221,12 @@
         if (e.type === "mousedown" && e.button !== 0) return;
         const row = e.target.closest && e.target.closest(".exercise-row[data-ex-row]");
         suppressClick = false;
-        if (!row || drag || e.target.closest(".remove-ex-btn")) return;
+        if (!row || drag) return;
+        if (e.target.closest(".remove-ex-btn, [data-action='remove-exercise'], [data-action='swap-exercise'], .swap-btn, .preview-btn")) {
+          cancelPending();
+          if (drag) finish(false);
+          return;
+        }
         const p = point(e);
         cancelPending();
         if (e.target.closest("[data-drag-handle]")) {
@@ -15212,7 +15295,16 @@
       });
       list.addEventListener("input", syncDraft);
       list.addEventListener("change", syncDraft);
-      window.__exDrag = { start, move, finish };
+      function cancel() {
+        cancelPending();
+        if (drag) finish(false);
+        document.querySelectorAll(".ex-drag-ghost").forEach(function (el) { el.remove(); });
+        document.querySelectorAll(".exercise-row.drag-source").forEach(function (el) { el.classList.remove("drag-source"); });
+        document.querySelectorAll(".exercise-row.drop-target").forEach(function (el) { el.classList.remove("drop-target"); });
+        document.body.classList.remove("ex-dragging");
+        drag = null;
+      }
+      window.__exDrag = { start, move, finish, cancel };
     })();
     (function setupWeekDrag() {
       const view = document.getElementById("weeklyView");
@@ -15908,6 +16000,8 @@
       if (swapBtn) {
         if (event.pointerType === "mouse" && event.button !== 0) return;
         cancelSwapHold();
+        cancelExerciseCardHold();
+        event.stopPropagation();
         suppressSwapClick = false;
         if (!canCorrectSessionSwap(state.currentDay)) return;
         swapHoldSlot = swapBtn.getAttribute("data-slot");
@@ -15989,8 +16083,10 @@
     document.addEventListener("pointerup", function () {
       if (swapHoldStartedAt && Date.now() - swapHoldStartedAt >= SWAP_HOLD_MS && swapHoldSlot) {
         fireSwapHold();
+        releaseSwapSheetPointer();
         return;
       }
+      releaseSwapSheetPointer();
       if (swapHoldStartedAt) cancelSwapHold();
       if (longPressFired) {
         suppressSetClick = true;
@@ -16017,6 +16113,7 @@
       cancelLongPress();
     });
     document.addEventListener("pointercancel", function () {
+      releaseSwapSheetPointer();
       cancelSwapHold();
       if (longPressFired) {
         suppressSetClick = true;
