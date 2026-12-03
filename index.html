@@ -13589,29 +13589,47 @@
       return "Wake";
     }
 
+    function laterWakeNote(offWake) {
+      return "waking a bit later than your usual " + formatClock(offWake);
+    }
+
+    function noteIsSleepPriority(note) {
+      const text = String(note || "");
+      return text.indexOf("waking a bit later than your usual") === 0
+        || text.indexOf("shorter sleep, early shift") === 0
+        || text.indexOf("shorter sleep, to be up for your shift") === 0
+        || text === "recovery after a late finish";
+    }
+
+    // v299: 8 h of sleep comes first; the usual wake time is second.
+    // Sleep in past the usual wake when that's what it takes to get 8 h,
+    // unless a shift alarm makes it impossible.
     function applyLateHomeWake(row, bed, need, offWake) {
       const INF = 1e12;
-      const minInBed = sleepMinInBedMinutes();
       const anchor = absMin(row.date, offWake);
       const hardCap = row.hasHardWake && row.latestWake < INF / 2 ? row.latestWake : INF;
+      const fullWake = bed + need;
       let wake;
-      if (anchor - bed >= minInBed) {
+      if (fullWake <= anchor + 1) {
         wake = anchor;
+      } else if (fullWake <= hardCap + 1) {
+        wake = fullWake;
+        row.laterForSleep = true;
       } else {
-        wake = bed + minInBed;
-        row.lateHomeRecovery = true;
+        wake = Math.max(bed, hardCap);
       }
       if (wake > hardCap) wake = Math.max(bed, hardCap);
       if (wake < bed) wake = bed;
       const available = wake - bed - sleepLatencyMinutes();
       row.maxHours = Math.max(0, Math.round((available / 60) * 10) / 10);
-      if (available < sleepGoalHours() * 60 - 1) {
-        if (row.hasHardWake && hardCap < INF / 2 && wake >= hardCap - 1 && hardCap < anchor - 1) {
+      if (row.laterForSleep && Math.abs(wake - anchor) > 1) {
+        row.note = laterWakeNote(offWake);
+      } else if (available < sleepGoalHours() * 60 - 1) {
+        if (row.hasHardWake && hardCap < INF / 2) {
+          row.note = hardCap < anchor - 1 ? "shorter sleep, early shift" : "shorter sleep, to be up for your shift";
           row.warn = "Full sleep isn't possible after the previous shift. Longest you can get is " + formatSleepHours(row.maxHours) + ".";
         } else if (row.lateHomeRecovery) {
           row.note = "recovery after a late finish";
-        } else {
-          row.note = "shorter sleep, to keep your " + formatClock(offWake) + " rhythm";
         }
       }
       return wake;
@@ -13744,11 +13762,8 @@
       const fullSleepFloor = function (r) {
         if (!(r.earliestBed > -INF / 2)) return -INF;
         const floor = r.earliestBed + need;
-        const anchor = absMin(r.date, offWake);
-        const minFloor = r.earliestBed + sleepMinInBedMinutes();
-        // Don't force a sleep-in past the circadian anchor just to fill the goal.
-        const desired = Math.min(floor, Math.max(anchor, minFloor));
-        return r.hasHardWake ? Math.min(desired, r.latestWake) : desired;
+        // v299: fill the 8 h goal first. A shift alarm is the only thing that may cut it short.
+        return r.hasHardWake ? Math.min(floor, r.latestWake) : floor;
       };
       const offWake = sleepOffWakeClock();
       const byDate = {};
@@ -13922,10 +13937,15 @@
           if (row && row.recovery) row.note = null;
           continue;
         }
+        if (row.laterForSleep) {
+          row.note = laterWakeNote(offWake);
+          continue;
+        }
         if (row.lateHomeRecovery) {
           row.note = "recovery after a late finish";
           continue;
         }
+        if (noteIsSleepPriority(row.note)) continue;
         const offTarget = absMin(row.date, offWake);
         let earlyAhead = false;
         for (let j = i + 1; j < dates.length && j <= i + 6; j += 1) {
@@ -13935,8 +13955,6 @@
             break;
           }
         }
-        const shorterAtAnchor = row.note && row.note.indexOf("shorter sleep, to keep your") === 0 && Math.abs(row.wakeAbs - offTarget) <= 15;
-        if (shorterAtAnchor) continue;
         if (kindIsOff(row.kind) || row.kind === "night") {
           if (row.wakeAbs > offTarget + 15) row.note = sleepEasingNote();
           else if (row.wakeAbs < offTarget - 15 && earlyAhead) row.note = "getting ready for early start";
@@ -13959,9 +13977,14 @@
           row.bedAbs = newBed;
           if (row.wakeAbs != null) row.wakeAbs -= delta;
         } else {
+          // Bedtime snapped later (just after getting home). Keep the 8 h by
+          // pushing wake later too, unless a shift alarm forbids it.
+          const delta = newBed - row.bedAbs;
           row.bedAbs = newBed;
           if (row.wakeAbs != null) {
-            row.wakeAbs = roundDown5(row.wakeAbs);
+            let wake = row.wakeAbs + delta;
+            if (row.hasHardWake && wake > row.latestWake) wake = row.latestWake;
+            row.wakeAbs = wake;
             if (row.wakeAbs < row.bedAbs) row.wakeAbs = row.bedAbs;
           }
         }
@@ -13989,7 +14012,7 @@
         // Bedtime pinned by the previous shift (or the first 5-minute mark after getting home).
         // Keep late-home notes that explain a shorter sleep at the circadian anchor.
         if (row.earliestBed > -INF / 2 && row.bedAbs <= roundUp5(row.earliestBed) + 1) {
-          const keepLate = row.lateHomeRecovery || (row.note && row.note.indexOf("shorter sleep, to keep your") === 0);
+          const keepLate = row.laterForSleep || row.lateHomeRecovery || noteIsSleepPriority(row.note);
           if (!keepLate) row.note = null;
         }
         // Warn only when the hard limits really prevent the full sleep goal.
@@ -14034,7 +14057,7 @@
           row.recoveryFull = row.recovery.full;
         }
         if (kindIsOff(row.kind) && row.note && row.targetWake != null && Math.abs(row.wakeAbs - row.targetWake) <= 1) {
-          const keepLate = row.lateHomeRecovery || row.note.indexOf("shorter sleep, to keep your") === 0;
+          const keepLate = row.laterForSleep || row.lateHomeRecovery || noteIsSleepPriority(row.note);
           if (!keepLate) row.note = null;
         }
       }
